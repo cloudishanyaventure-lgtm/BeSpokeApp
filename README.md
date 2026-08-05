@@ -1,0 +1,74 @@
+# BeSpoke — customer app
+
+The Flutter app for **customers only**. Staff sign in on the web; this app refuses their
+accounts at the door.
+
+What it does: capture a new customer as a lead, follow the project, browse and respond to
+designs, read proposals, watch the payment ledger, and chat with the designer.
+
+Full design and screen spec: [`../docs/MOBILE_APP.md`](../docs/MOBILE_APP.md).
+
+---
+
+## Running it
+
+```bash
+flutter pub get
+
+flutter run                                                  # iOS simulator / macOS
+flutter run --dart-define=API_URL=http://10.0.2.2:8080       # Android emulator
+flutter run --dart-define=API_URL=http://<your-lan-ip>:8080  # physical device
+```
+
+The backend must be running (`cd ../backend && ./gradlew bootRun`). The API base defaults
+to `http://localhost:8080`, which is only reachable from an iOS simulator or macOS —
+Android emulators need `10.0.2.2`, and a real device needs your machine's LAN address.
+
+Checks: `flutter analyze` · `flutter test` · `flutter build apk --debug`
+
+---
+
+## Structure
+
+```
+lib/
+├── main.dart          entry, session bootstrap, restartToOnboarding()
+├── theme.dart         design tokens + ThemeData (blush / terracotta / Fraunces + Inter)
+├── api.dart           customer API client, ApiException, fileUrl()
+├── models.dart        typed DTOs + the city and property-type lists
+├── widgets/           shared kit: app bar, cards, pills, buttons, avatars, formatters
+└── screens/
+    ├── onboarding · login · signup        first run and lead capture
+    ├── shell                              5-tab scaffold + chat FAB
+    ├── home                               journey, designer, brief progress
+    ├── designs · design_detail            drawings and approval
+    ├── explore                            shop: designs, furniture, materials
+    ├── payments                           invoice ledger
+    ├── profile · brief                    account and requirement brief
+    ├── proposals · proposal_detail        quotes and decisions
+    └── chat                               conversation with the studio
+```
+
+## Signing up captures a lead
+
+The sign-up form asks for name, email, phone, city and property type — nothing else. It
+posts to `POST /api/auth/register`, which creates the customer account **and** a lead in
+the BeSpoke pool in one transaction, then emails a generated password. There is no password
+field and no auto-login: the app ends on "check your email".
+
+In development the backend prints every email to its console behind a `[MAIL]` prefix, so
+that is where the password appears.
+
+## Deliberately not built
+
+| Seen in the designs | Why not |
+|---|---|
+| "Pay outstanding" button | No payment gateway exists; the ledger is read-only and says so |
+| Requests tab (site visit / support / revision) | No backend concept — chat covers it |
+| Notifications list | Nothing stores notifications; the bell is decorative |
+| Approve / reject a drawing | No customer endpoint yet — the buttons post a chat message instead |
+| Online presence dot, chat attachments | No presence data, no customer upload endpoint |
+
+Each is a missing backend capability, not a missing screen. Adding the endpoint is enough
+to light the UI up.
+# BeSpokeApp
