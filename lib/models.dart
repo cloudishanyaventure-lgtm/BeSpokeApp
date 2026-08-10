@@ -378,8 +378,9 @@ class Message {
 class RequirementForm {
   final Map<String, dynamic> raw;
   final int id;
-  final String status; // DRAFT | SUBMITTED | APPROVED
+  final String status; // DRAFT | SUBMITTED | APPROVED | LOCKED
   final DateTime? submittedAt;
+  final DateTime? studioApprovedAt;
   final DateTime? updatedAt;
   final String? spaceType;
   final String? projectType;
@@ -408,6 +409,7 @@ class RequirementForm {
         id = _int(j['id']),
         status = (j['status'] ?? 'DRAFT') as String,
         submittedAt = _dt(j['submittedAt']),
+        studioApprovedAt = _dt(j['studioApprovedAt']),
         updatedAt = _dt(j['updatedAt']),
         spaceType = j['spaceType'] as String?,
         projectType = j['projectType'] as String?,
@@ -431,8 +433,25 @@ class RequirementForm {
         targetMoveInDate = _dt(j['targetMoveInDate']),
         rooms = _list(j['rooms'], Room.fromJson);
 
-  bool get submitted => status != 'DRAFT'; // SUBMITTED or APPROVED
+  bool get submitted => status != 'DRAFT'; // SUBMITTED, APPROVED or LOCKED
   bool get approved => status == 'APPROVED';
+  bool get locked => status == 'LOCKED';
+}
+
+/// An entry in the brief's history — mirrors the backend's ActivityDto.
+class BriefActivity {
+  final int id;
+  final String type;
+  final String body;
+  final String? authorName;
+  final DateTime? createdAt;
+
+  BriefActivity.fromJson(Map<String, dynamic> j)
+      : id = _int(j['id']),
+        type = (j['type'] ?? 'SYSTEM') as String,
+        body = (j['body'] ?? '') as String,
+        authorName = j['authorName'] as String?,
+        createdAt = _dt(j['createdAt']);
 }
 
 class Room {

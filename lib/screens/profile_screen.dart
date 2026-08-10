@@ -8,7 +8,6 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'brief_screen.dart';
 import 'payments_screen.dart';
-import 'projects_screen.dart';
 import 'terms_screen.dart';
 
 /// Account — MOBILE_APP.md §3h.
@@ -24,11 +23,9 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late Future<User> _future = Api.me();
-  late Future<Journey> _journey = Api.journey();
 
   void _reload() => setState(() {
         _future = Api.me();
-        _journey = Api.journey();
       });
 
   Future<void> _edit(User user) async {
@@ -218,26 +215,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: _signOut,
               ),
             ]),
-            const SizedBox(height: 26),
-            FutureBuilder<Journey>(
-              future: _journey,
-              builder: (context, jsnap) {
-                if (jsnap.connectionState == ConnectionState.waiting) {
-                  return const SectionCard(
-                    title: 'Your design journey',
-                    child: SizedBox(height: 90, child: LoadingView()),
-                  );
-                }
-                // The journey lives on My Projects too — a failure here can
-                // stay quiet rather than double up the error.
-                if (!jsnap.hasData) return const SizedBox.shrink();
-                return SectionCard(
-                  title: 'Your design journey',
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-                  child: JourneyTimelineView(journey: jsnap.data!),
-                );
-              },
-            ),
           ]);
         },
       ),

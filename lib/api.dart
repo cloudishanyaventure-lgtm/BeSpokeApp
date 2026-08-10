@@ -161,10 +161,34 @@ class Api {
     }
   }
 
+  /// Upserts the scalar half of the brief. The server replaces every scalar it
+  /// is sent, so [scalars] must carry the whole set, not just what changed.
+  /// Throws `ApiException(status: 409)` once the brief is locked.
+  static Future<RequirementForm> saveRequirementForm(Map<String, dynamic> scalars) async =>
+      RequirementForm.fromJson((await _req('PUT', '/api/my/requirement-form', body: scalars))
+          as Map<String, dynamic>);
+
+  /// Replaces the room list wholesale — rooms left out are deleted.
+  static Future<RequirementForm> saveRooms(List<Map<String, dynamic>> rooms) async =>
+      RequirementForm.fromJson(
+          (await _req('PUT', '/api/my/requirement-form/rooms', body: rooms))
+              as Map<String, dynamic>);
+
+  /// DRAFT → SUBMITTED: hands the brief to the studio. 400s if already sent.
+  static Future<RequirementForm> submitRequirementForm() async =>
+      RequirementForm.fromJson(
+          (await _req('POST', '/api/my/requirement-form/submit')) as Map<String, dynamic>);
+
   /// SUBMITTED → APPROVED: freezes the brief as the project scope document.
   static Future<RequirementForm> approveRequirementForm() async =>
       RequirementForm.fromJson(
           (await _req('POST', '/api/my/requirement-form/approve')) as Map<String, dynamic>);
+
+  /// The brief's history — same feed the studio side sees, oldest first.
+  static Future<List<BriefActivity>> requirementFormActivities() async =>
+      (await _getList('/api/my/requirement-form/activities'))
+          .map((e) => BriefActivity.fromJson(e as Map<String, dynamic>))
+          .toList();
 
   static Future<List<Drawing>> drawings() async =>
       (await _getList('/api/my/drawings'))

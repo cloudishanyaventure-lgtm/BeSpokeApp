@@ -5,6 +5,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'login_screen.dart';
+import 'shell.dart';
 
 /// Signing up IS the lead capture (MOBILE_APP.md §3c): the server creates the
 /// customer plus the lead. No token comes back, so there is never an
@@ -20,17 +21,21 @@ class _SignupScreenState extends State<SignupScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _phone = TextEditingController();
+  final _code = TextEditingController();
   String? _city;
   String? _propertyType;
   bool _busy = false;
   bool _done = false;
   String? _error;
+  bool _verifying = false;
+  String? _verifyError;
 
   @override
   void dispose() {
     _name.dispose();
     _email.dispose();
     _phone.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -63,6 +68,11 @@ class _SignupScreenState extends State<SignupScreen> {
         city: _city!,
         propertyType: _propertyType,
       );
+      try {
+        await Api.otpRequest(_email.text.trim());
+      } catch (_) {
+        // The "Resend code" link on the success screen covers a failed send.
+      }
       if (!mounted) return;
       setState(() {
         _done = true;
@@ -73,6 +83,39 @@ class _SignupScreenState extends State<SignupScreen> {
       setState(() {
         _error = e.toString();
         _busy = false;
+      });
+    }
+  }
+
+  Future<void> _resendCode() async {
+    setState(() => _verifyError = null);
+    try {
+      await Api.otpRequest(_email.text.trim());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _verifyError = e.toString());
+    }
+  }
+
+  Future<void> _verify() async {
+    if (_code.text.trim().isEmpty) {
+      setState(() => _verifyError = 'Enter the code we emailed you.');
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _verifyError = null;
+    });
+    try {
+      await Api.otpVerify(_email.text.trim(), _code.text.trim());
+      if (!mounted) return;
+      Navigator.of(context)
+          .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const Shell()), (_) => false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verifyError = e.toString();
+        _verifying = false;
       });
     }
   }
@@ -115,7 +158,39 @@ class _SignupScreenState extends State<SignupScreen> {
                 style: bodyText(13, color: inkFaint),
               ),
               const SizedBox(height: 26),
-              PrimaryButton(label: 'Go to sign in', expand: false, onPressed: _toSignIn),
+              LabeledField(
+                'Sign-in code',
+                child: TextField(
+                  controller: _code,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  autofocus: true,
+                  textAlign: TextAlign.center,
+                  onSubmitted: (_) => _verifying ? null : _verify(),
+                  decoration: const InputDecoration(
+                    hintText: 'The 6-digit code we emailed you',
+                    counterText: '',
+                  ),
+                ),
+              ),
+              if (_verifyError != null) ...[
+                const SizedBox(height: 10),
+                Text(_verifyError!, style: bodyText(13, color: bad)),
+              ],
+              const SizedBox(height: 16),
+              PrimaryButton(label: 'Verify & continue', busy: _verifying, onPressed: _verify),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: _resendCode,
+                child: Text('Resend code',
+                    style: bodyText(13, color: terra, weight: FontWeight.w600)),
+              ),
+              const SizedBox(height: 18),
+              GestureDetector(
+                onTap: _toSignIn,
+                child: Text('Trouble with the code? Sign in from here',
+                    style: bodyText(12, color: inkFaint)),
+              ),
             ],
           ),
         ),

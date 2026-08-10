@@ -4,7 +4,7 @@ import '../api.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
-import 'brief_screen.dart';
+import 'brief_wizard_screen.dart';
 
 /// Shop — MOBILE_APP.md §3f. Browse only: no cart, no ordering.
 
@@ -59,7 +59,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
       });
 
   @override
+  void initState() {
+    super.initState();
+    // The brief may be completed from a different tab (My Projects, the
+    // brief screen) while this one stays alive off-screen — refetch on
+    // every save so the banner doesn't linger stale until manually pulled.
+    briefVersion.addListener(_onBriefSaved);
+  }
+
+  void _onBriefSaved() => setState(() => _journeyFuture = Api.journey());
+
+  @override
   void dispose() {
+    briefVersion.removeListener(_onBriefSaved);
     _search.dispose();
     super.dispose();
   }
@@ -156,8 +168,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             child: SectionCard(
               tinted: true,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const BriefScreen())),
+              onTap: () => openBriefWizard(context),
               child: Row(
                 children: [
                   Container(

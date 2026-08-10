@@ -5,6 +5,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'brief_screen.dart';
+import 'brief_wizard_screen.dart';
 import 'proposals_screen.dart';
 
 /// My Projects — the project-tracking half of the old home tab: brief nudge,
@@ -94,6 +95,21 @@ class ProjectsScreen extends StatefulWidget {
 
 class _ProjectsScreenState extends State<ProjectsScreen> {
   late Future<_ProjectsData> _future = _load();
+
+  @override
+  void initState() {
+    super.initState();
+    // The brief may be completed from a different tab (Explore's nudge, the
+    // standalone brief screen) while this one stays alive off-screen —
+    // refetch on every save so this doesn't linger showing 0% complete.
+    briefVersion.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    briefVersion.removeListener(_refresh);
+    super.dispose();
+  }
 
   Future<_ProjectsData> _load() async {
     final results = await Future.wait(
@@ -500,8 +516,7 @@ class _BriefCard extends StatelessWidget {
           const SizedBox(height: 18),
           PrimaryButton(
             label: percent == 0 ? 'Get started' : 'Continue',
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const BriefScreen())),
+            onPressed: () => openBriefWizard(context),
           ),
         ],
       ),

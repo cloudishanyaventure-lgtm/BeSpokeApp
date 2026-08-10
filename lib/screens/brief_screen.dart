@@ -4,6 +4,7 @@ import '../api.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
+import 'brief_wizard_screen.dart';
 import 'design_detail_screen.dart';
 
 /// Read-only mirror of the web wizard (MOBILE_APP.md §3i). Keys are read off
@@ -138,12 +139,17 @@ class _BriefScreenState extends State<BriefScreen> {
           }
           final form = snap.data;
           if (form == null) {
-            return const EmptyState(
+            return EmptyState(
               icon: Icons.edit_note_rounded,
               title: "Your brief hasn't been started",
               message:
-                  'Ten minutes about your rooms, your taste and your budget is the most '
-                  'useful thing you can give your designer. Start it on the BeSpoke website.',
+                  'A few minutes about your space, your household and your rooms is the '
+                  'most useful thing you can give your designer.',
+              action: PrimaryButton(
+                label: 'Start my brief',
+                expand: false,
+                onPressed: () => openBriefWizard(context, onSaved: _reload),
+              ),
             );
           }
           return _Brief(form: form, reload: _reload);
@@ -164,6 +170,7 @@ class _Brief extends StatefulWidget {
 
 class _BriefState extends State<_Brief> {
   late final Future<List<Drawing>> _drawings = Api.drawings();
+  late final Future<List<BriefActivity>> _activities = Api.requirementFormActivities();
   bool _busy = false;
 
   RequirementForm get form => widget.form;
@@ -244,9 +251,9 @@ class _BriefState extends State<_Brief> {
         _StatusBadge(form: form),
         const SizedBox(height: 14),
         _ScopeCard(form: form),
-        // Approval bar — SUBMITTED awaits the customer's sign-off; APPROVED is
-        // frozen, leaving only requests through the message thread.
-        if (form.approved) ...[
+        // Approval bar — SUBMITTED awaits the customer's sign-off; APPROVED or
+        // LOCKED is frozen, leaving only requests through the message thread.
+        if (form.approved || form.locked) ...[
           const SizedBox(height: 14),
           Row(
             children: [
@@ -258,7 +265,7 @@ class _BriefState extends State<_Brief> {
                   children: [
                     const Icon(Icons.lock_outline_rounded, size: 14, color: good),
                     const SizedBox(width: 6),
-                    Text('Approved — locked',
+                    Text(form.locked ? 'Locked by the studio' : 'Approved — locked',
                         style: bodyText(12.5, color: good, weight: FontWeight.w600)),
                   ],
                 ),
@@ -277,37 +284,31 @@ class _BriefState extends State<_Brief> {
           const SizedBox(height: 10),
           OutlineButton(label: 'Raise a request', onPressed: _busy ? null : _raiseRequest),
         ],
+        const SizedBox(height: 14),
+        _HistoryCard(future: _activities),
         const SizedBox(height: 18),
         if (cards.isEmpty)
-          const EmptyState(
+          EmptyState(
             icon: Icons.edit_note_rounded,
             title: 'Nothing filled in yet',
-            message: 'Your brief exists but is still empty — finish it on the web to '
-                'give your designer something to work with.',
+            message: 'Your brief exists but is still empty — fill it in to give your '
+                'designer something to work with.',
+            action: PrimaryButton(
+              label: 'Fill in my brief',
+              expand: false,
+              onPressed: () => openBriefWizard(context, onSaved: widget.reload),
+            ),
           )
         else
           ...cards,
         _DrawingsCard(future: _drawings),
-        // Once approved the scope is frozen — no point pointing at the editor.
-        if (!form.approved) ...[
+        // Once approved or studio-locked the scope is frozen — no point offering the editor.
+        if (!form.approved && !form.locked) ...[
           const SizedBox(height: 14),
-          SectionCard(
-            tinted: true,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.laptop_mac_rounded, size: 18, color: terra),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Editing your full brief happens on the BeSpoke website — the '
-                    'seven-step wizard has room to breathe there.',
-                    style: bodyText(13, color: ink),
-                  ),
-                ),
-              ],
-            ),
+          OutlineButton(
+            label: 'Edit my brief',
+            icon: Icons.edit_outlined,
+            onPressed: () => openBriefWizard(context, onSaved: widget.reload),
           ),
         ],
       ],
@@ -443,6 +444,63 @@ class _DrawingsCard extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Read-only history of the brief — same feed the studio side sees.
+class _HistoryCard extends StatelessWidget {
+  final Future<List<BriefActivity>> future;
+  const _HistoryCard({required this.future});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<BriefActivity>>(
+      future: future,
+      builder: (context, snap) {
+        final activities = snap.data ?? const <BriefActivity>[];
+        if (snap.connectionState != ConnectionState.waiting && activities.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        return SectionCard(
+          title: 'Brief history',
+          child: snap.connectionState == ConnectionState.waiting
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: LoadingView(),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < activities.length; i++) ...[
+                      if (i > 0) const Divider(height: 22),
+                      _HistoryRow(activity: activities[i]),
+                    ],
+                  ],
+                ),
+        );
+      },
+    );
+  }
+}
+
+class _HistoryRow extends StatelessWidget {
+  final BriefActivity activity;
+  const _HistoryRow({required this.activity});
+
+  @override
+  Widget build(BuildContext context) {
+    final when = activity.createdAt;
+    final who = activity.authorName;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(activity.body, style: bodyText(13.5, color: ink)),
+        const SizedBox(height: 3),
+        Text(
+          [?who, if (when != null) formatDate(when)].join(' · '),
+          style: bodyText(12, color: inkFaint),
+        ),
+      ],
     );
   }
 }
