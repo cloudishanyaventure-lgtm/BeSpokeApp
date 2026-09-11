@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../models.dart';
+import 'notifications_screen.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'chat_screen.dart';
@@ -13,31 +14,61 @@ import 'projects_screen.dart';
 /// The signed-in scaffold: four tabs under one app bar, chat FAB on every tab.
 /// Home is the shop (the old Explore); payments moved under Profile.
 class Shell extends StatefulWidget {
-  final int initialTab;
-  const Shell({super.key, this.initialTab = 0});
+  const Shell({super.key});
 
   @override
   State<Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<Shell> {
-  late int _tab = widget.initialTab;
+  int _tab = 0;
   User? _user;
+  int _unreadNotifications = 0;
 
   @override
   void initState() {
     super.initState();
     // Only the app-bar initials need this; a failure just leaves them blank.
-    Api.me().then((user) {
-      if (mounted) setState(() => _user = user);
-    }).catchError((_) {});
+    Api.me()
+        .then((user) {
+          if (mounted) setState(() => _user = user);
+        })
+        .catchError((_) {});
+    Api.unreadNotificationCount()
+        .then((count) {
+          if (mounted) setState(() => _unreadNotifications = count);
+        })
+        .catchError((_) {});
+  }
+
+  Future<void> _showNotifications() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    // Badge only — a failed count refresh must stay silent.
+    try {
+      final count = await Api.unreadNotificationCount();
+      if (mounted) setState(() => _unreadNotifications = count);
+    } catch (_) {}
   }
 
   static const _tabs = [
     (label: 'Home', icon: Icons.home_outlined, active: Icons.home_rounded),
-    (label: 'Designs', icon: Icons.grid_view_outlined, active: Icons.grid_view_rounded),
-    (label: 'My Projects', icon: Icons.folder_outlined, active: Icons.folder_rounded),
-    (label: 'Profile', icon: Icons.person_outline_rounded, active: Icons.person_rounded),
+    (
+      label: 'Designs',
+      icon: Icons.grid_view_outlined,
+      active: Icons.grid_view_rounded,
+    ),
+    (
+      label: 'My Projects',
+      icon: Icons.folder_outlined,
+      active: Icons.folder_rounded,
+    ),
+    (
+      label: 'Profile',
+      icon: Icons.person_outline_rounded,
+      active: Icons.person_rounded,
+    ),
   ];
 
   @override
@@ -46,9 +77,8 @@ class _ShellState extends State<Shell> {
       appBar: BeSpokeAppBar(
         name: _user?.name ?? '',
         onAvatarTap: () => setState(() => _tab = 3),
-        onBell: () => ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Notifications are on the way.')),
-        ),
+        bellDot: _unreadNotifications > 0,
+        onBell: _showNotifications,
       ),
       body: IndexedStack(
         index: _tab,
@@ -60,8 +90,9 @@ class _ShellState extends State<Shell> {
         ],
       ),
       floatingActionButton: ChatFab(
-        onPressed: () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ChatScreen())),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const ChatScreen())),
       ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
@@ -91,7 +122,9 @@ class _ShellState extends State<Shell> {
                             _tabs[i].label.toUpperCase(),
                             style: microStyle(
                               color: i == _tab ? terra : inkFaint,
-                              weight: i == _tab ? FontWeight.w700 : FontWeight.w500,
+                              weight: i == _tab
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
                             ).copyWith(fontSize: 9.5, letterSpacing: 1.0),
                           ),
                         ],

@@ -2,17 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
-import '../main.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'brief_screen.dart';
+import 'documents_screen.dart';
 import 'payments_screen.dart';
+import 'orders_screen.dart';
 import 'terms_screen.dart';
 
 /// Account — MOBILE_APP.md §3h.
 
-const _supportEmail = 'support@bespoke.in';
+const _supportEmail = 'contact@bespokedesign.in';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -38,7 +39,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (updated == null || !mounted) return;
-    setState(() => _future = Future.value(updated));
+    setState(() { _future = Future.value(updated); });
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Details updated.')));
   }
@@ -97,9 +98,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (confirmed != true) return;
-    await Api.logout();
-    if (!mounted) return;
-    restartToOnboarding(context);
+    await Api.logout(); // The root session listener clears all private routes.
   }
 
   @override
@@ -180,10 +179,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 32),
             _menuGroup([
               _MenuRow(
+                icon: Icons.local_shipping_outlined,
+                label: 'My orders',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OrdersScreen())),
+              ),
+              const Divider(height: 1, indent: 50),
+              _MenuRow(
                 icon: Icons.assignment_outlined,
                 label: 'My brief',
                 onTap: () => Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => const BriefScreen())),
+              ),
+              const Divider(height: 1, indent: 50),
+              _MenuRow(
+                icon: Icons.description_outlined,
+                label: 'Documents',
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const DocumentsScreen())),
               ),
               const Divider(height: 1, indent: 50),
               _MenuRow(

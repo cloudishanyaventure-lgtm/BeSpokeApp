@@ -1,7 +1,6 @@
 # BeSpoke — customer app
 
-The Flutter app for **customers only**. Staff sign in on the web; this app refuses their
-accounts at the door.
+The Flutter app for **customers only**. Partners use the separate `../partner_mobile` app or web workspace; this app accepts customer accounts only.
 
 What it does: capture a new customer as a lead, follow the project, browse and respond to
 designs, read proposals, watch the payment ledger, and chat with the designer.
@@ -66,9 +65,13 @@ that is where the password appears.
 | "Pay outstanding" button | No payment gateway exists; the ledger is read-only and says so |
 | Requests tab (site visit / support / revision) | No backend concept — chat covers it |
 | Notifications list | Nothing stores notifications; the bell is decorative |
-| Approve / reject a drawing | No customer endpoint yet — the buttons post a chat message instead |
+| Drawing decisions | Implemented: real approval/change-request endpoints; the list refreshes on return |
 | Online presence dot, chat attachments | No presence data, no customer upload endpoint |
 
 Each is a missing backend capability, not a missing screen. Adding the endpoint is enough
 to light the UI up.
 # BeSpokeApp
+
+## September 2026 reliability updates
+
+Saved sessions are validated before private screens open. Expired sessions return to onboarding; connection failures retain credentials and offer retry. Android emulators now default to `10.0.2.2:8080`. The backend must include the matching JSON 401/403 response change.

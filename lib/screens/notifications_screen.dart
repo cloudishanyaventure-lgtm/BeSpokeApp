@@ -1,0 +1,184 @@
+import 'package:flutter/material.dart';
+import '../api.dart';
+import '../models.dart';
+import '../theme.dart';
+import '../widgets/widgets.dart';
+import 'brief_screen.dart';
+import 'chat_screen.dart';
+import 'designs_screen.dart';
+import 'documents_screen.dart';
+import 'payments_screen.dart';
+import 'proposals_screen.dart';
+import 'projects_screen.dart';
+import 'orders_screen.dart';
+
+class NotificationsScreen extends StatefulWidget {
+  final Future<List<AppNotification>> Function() loadNotifications;
+  final Future<void> Function(int) readNotification;
+  final Future<void> Function() readAll;
+  const NotificationsScreen({
+    super.key,
+    this.loadNotifications = Api.notifications,
+    this.readNotification = Api.markNotificationRead,
+    this.readAll = Api.markNotificationsRead,
+  });
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  List<AppNotification>? items;
+  String? error;
+  bool busy = false;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final rows = await widget.loadNotifications();
+      if (mounted) {
+        setState(() {
+          items = rows;
+          error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    }
+  }
+
+  Future<void> open(AppNotification item) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await widget.readNotification(item.id);
+      if (!mounted) return;
+      final page = switch (Uri.tryParse(item.link)?.path) {
+        '/my' || '/my/journey' => const ProjectsScreen(),
+        '/my/designs' || '/my/drawings' => const DesignsScreen(),
+        '/my/payments' => const PaymentsScreen(),
+        '/my/proposals' => const ProposalsScreen(),
+        '/my/messages' => const ChatScreen(),
+        '/my/requirements' => const BriefScreen(),
+        '/my/orders' => const OrdersScreen(),
+        '/my/workspace' => const DocumentsScreen(),
+        _ => null,
+      };
+      if (page == null) {
+        // No in-app destination for this link — show the update itself.
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(item.title),
+            content: Text(item.body),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        final bare =
+            page is DesignsScreen ||
+            page is PaymentsScreen ||
+            page is ProjectsScreen;
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => bare
+                ? Scaffold(
+                    appBar: AppBar(title: const Text('Project update')),
+                    body: page,
+                  )
+                : page,
+          ),
+        );
+      }
+      if (mounted) await load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Notifications'),
+      actions: [
+        TextButton(
+          onPressed: busy || !(items?.any((n) => !n.isRead) ?? false)
+              ? null
+              : () async {
+                  setState(() => busy = true);
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    await widget.readAll();
+                    await load();
+                  } catch (e) {
+                    messenger
+                        .showSnackBar(SnackBar(content: Text(e.toString())));
+                  } finally {
+                    if (mounted) setState(() => busy = false);
+                  }
+                },
+          child: const Text('Mark all read'),
+        ),
+      ],
+    ),
+    body: RefreshIndicator(
+      onRefresh: load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text('A little closer to home.', style: display(27)),
+          const SizedBox(height: 8),
+          Text(
+            'Updates from your studio and your orders.',
+            style: bodyText(13),
+          ),
+          if (items == null && error != null)
+            SizedBox(height: 320, child: ErrorView(error!, onRetry: load)),
+          if (items == null && error == null)
+            const SizedBox(height: 320, child: LoadingView()),
+          if (items?.isEmpty == true)
+            const Padding(
+              padding: EdgeInsets.only(top: 40),
+              child: EmptyState(
+                icon: Icons.notifications_none_rounded,
+                title: 'You’re all caught up.',
+                message: 'Updates from your studio and your orders land here.',
+              ),
+            ),
+          for (final item in items ?? <AppNotification>[])
+            Card(
+              margin: const EdgeInsets.only(top: 12),
+              child: ListTile(
+                enabled: !busy,
+                contentPadding: const EdgeInsets.all(14),
+                leading: Icon(
+                  item.isRead
+                      ? Icons.check_circle_outline
+                      : Icons.notifications_active_outlined,
+                  color: terra,
+                ),
+                title: Text(item.title, style: display(16)),
+                subtitle: Text(item.body, style: bodyText(12)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open(item),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}

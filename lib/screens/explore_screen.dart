@@ -5,19 +5,36 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'brief_wizard_screen.dart';
+import 'checkout_screen.dart';
 
-/// Shop — MOBILE_APP.md §3f. Browse only: no cart, no ordering.
+/// Product discovery and native single-product checkout.
 
 const _heroImage =
     'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?q=80&w=1200&auto=format&fit=crop';
 
+// ProductCategory enum values — backend taxonomy, not an admin picklist.
 const _categories = {
   'DESIGNS': 'Designs',
   'FURNITURE': 'Furniture',
   'MATERIALS': 'Materials',
 };
 
-const _rooms = <String, (String, IconData)>{
+const _roomIcons = <String, IconData>{
+  'BEDROOM': Icons.bed_outlined,
+  'MASTER_BEDROOM': Icons.king_bed_outlined,
+  'KIDS_ROOM': Icons.child_care_outlined,
+  'KITCHEN': Icons.countertops_outlined,
+  'LIVING_ROOM': Icons.weekend_outlined,
+  'BATHROOM': Icons.bathtub_outlined,
+  'DINING': Icons.table_restaurant_outlined,
+  'STUDY': Icons.desk_outlined,
+  'BALCONY': Icons.balcony_outlined,
+  'TERRACE': Icons.deck_outlined,
+  'POOJA': Icons.temple_hindu_outlined,
+  'FOYER': Icons.door_front_door_outlined,
+};
+
+const _fallbackRooms = <String, (String, IconData)>{
   'BEDROOM': ('Bedroom', Icons.bed_outlined),
   'KITCHEN': ('Kitchen', Icons.countertops_outlined),
   'LIVING_ROOM': ('Living room', Icons.weekend_outlined),
@@ -25,6 +42,17 @@ const _rooms = <String, (String, IconData)>{
   'STUDY': ('Home office', Icons.desk_outlined),
   'TERRACE': ('Open terrace', Icons.deck_outlined),
 };
+
+/// The room filter, from the admin's ROOM_CHOICE list — same values the web
+/// shop filters on. Icons are app chrome, keyed by value.
+Map<String, (String, IconData)> get _rooms {
+  final options = platformOptions['ROOM_CHOICE'];
+  if (options == null || options.isEmpty) return _fallbackRooms;
+  return {
+    for (final o in options)
+      o.value: (o.label, _roomIcons[o.value] ?? Icons.chair_outlined),
+  };
+}
 
 IconData _categoryIcon(String category) => switch (category) {
       'FURNITURE' => Icons.chair_outlined,
@@ -51,7 +79,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Future<List<Product>> _load() =>
       Api.shopProducts(category: _category, room: _room, q: _query);
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() { _future = _load(); });
 
   void _applySearch(String value) => setState(() {
         _query = value.trim();
@@ -67,7 +95,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     briefVersion.addListener(_onBriefSaved);
   }
 
-  void _onBriefSaved() => setState(() => _journeyFuture = Api.journey());
+  void _onBriefSaved() => setState(() { _journeyFuture = Api.journey(); });
 
   @override
   void dispose() {
@@ -552,11 +580,28 @@ void _showProduct(BuildContext context, Product product) => showModalBottomSheet
               Text(product.name, style: display(23, height: 1.2)),
               const SizedBox(height: 10),
               MoneyText(product.price, size: 20, color: terra),
+              const SizedBox(height: 18),
+              FilledButton(onPressed: () async {
+                try {
+                  final latest = await Api.shopProduct(product.id);
+                  if (!context.mounted) return;
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CheckoutScreen(product: latest)));
+                } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+              }, child: const Text('Review & order')),
               if (product.description != null && product.description!.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(product.description!, style: bodyText(14)),
               ],
               if (product.vendor != null) ...[
+                if (product.spatial != null) ...[
+                  const SizedBox(height: 16),
+                  SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Made to fit your space', style: display(18)),
+                    const SizedBox(height: 8),
+                    Text('${product.spatial!["widthMm"]} × ${product.spatial!["depthMm"]} × ${product.spatial!["heightMm"]} mm', style: bodyText(14)),
+                    Text('Width × depth × height · supplied by the vendor', style: bodyText(12)),
+                  ])),
+                ],
                 const SizedBox(height: 20),
                 SectionCard(
                   tinted: true,

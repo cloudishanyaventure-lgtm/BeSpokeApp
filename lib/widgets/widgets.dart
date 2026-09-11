@@ -27,10 +27,6 @@ String formatTime(DateTime? d) {
   return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
 }
 
-/// `12 Mar 2026 · 9:41 AM`
-String formatDateTime(DateTime? d) =>
-    d == null ? '' : '${formatDate(d)} · ${formatTime(d)}';
-
 /// Indian digit grouping: 12,34,567 (last three, then pairs).
 String groupIndian(int value) {
   final negative = value < 0;
@@ -319,25 +315,6 @@ class OutlineButton extends StatelessWidget {
     );
     return expand ? SizedBox(width: double.infinity, child: button) : button;
   }
-}
-
-/// Circular hairline icon button — the call / message pair on the designer card.
-class CircleIconButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final Color color;
-  const CircleIconButton(this.icon, {super.key, this.onPressed, this.color = ink});
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: surface,
-        shape: const CircleBorder(side: hairline),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: SizedBox(height: 42, width: 42, child: Icon(icon, size: 19, color: color)),
-        ),
-      );
 }
 
 // ---- states ---------------------------------------------------------------

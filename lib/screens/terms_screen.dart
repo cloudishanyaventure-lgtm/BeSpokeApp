@@ -135,7 +135,7 @@ const _sections = <({String title, String body})>[
         'the purpose of managing their performance, as well as data relating to '
         'your use of the Services. You are solely responsible for any data you '
         'transmit; we shall have no liability for any loss or corruption of such '
-        'data. Write to support@bespoke.in to correct or remove your data.',
+        'data. Write to contact@bespokedesign.in to correct or remove your data.',
   ),
   (
     title: '17. ELECTRONIC COMMUNICATIONS, TRANSACTIONS, AND SIGNATURES',
@@ -158,7 +158,7 @@ const _sections = <({String title, String body})>[
   (
     title: '19. CONTACT US',
     body: 'To resolve a complaint regarding the Services, or to receive further '
-        'information about their use, contact us at support@bespoke.in.',
+        'information about their use, contact us at contact@bespokedesign.in.',
   ),
 ];
 

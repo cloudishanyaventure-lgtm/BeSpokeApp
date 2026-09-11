@@ -6,29 +6,37 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'design_detail_screen.dart';
 
-/// Chip label → drawing status. `null` is "everything", which is the only
-/// place WIP and in-review drawings surface (MOBILE_APP.md §3e). APPROVED is
-/// the studio's sign-off — from the customer's side that means "your turn".
-const _filters = <({String label, String? status, String emptyTitle, String emptyBody})>[
-  (
-    label: 'All',
-    status: null,
-    emptyTitle: 'No designs yet',
-    emptyBody: 'Your designer will share concepts here as soon as they are ready.',
-  ),
-  (
-    label: 'Awaiting your approval',
-    status: 'APPROVED',
-    emptyTitle: 'Nothing awaiting your approval',
-    emptyBody: 'No drawings need your sign-off right now.',
-  ),
-  (
-    label: 'Final',
-    status: 'FINAL',
-    emptyTitle: 'No final drawings yet',
-    emptyBody: 'Drawings you approve are locked as final and collected here.',
-  ),
-];
+/// Shared versions only. APPROVED means the customer can now decide.
+const _filters =
+    <({String label, String? status, String emptyTitle, String emptyBody})>[
+      (
+        label: 'All',
+        status: null,
+        emptyTitle: 'No designs yet',
+        emptyBody:
+            'Your designer will share concepts here as soon as they are ready.',
+      ),
+      (
+        label: 'Awaiting your approval',
+        status: 'APPROVED',
+        emptyTitle: 'Nothing awaiting your approval',
+        emptyBody: 'No drawings need your sign-off right now.',
+      ),
+      (
+        label: 'Changes requested',
+        status: 'CHANGES_REQUESTED',
+        emptyTitle: 'No changes requested',
+        emptyBody:
+            'Drawings you send back for rework are collected here.',
+      ),
+      (
+        label: 'Final',
+        status: 'FINAL',
+        emptyTitle: 'No final drawings yet',
+        emptyBody:
+            'Drawings you approve are locked as final and collected here.',
+      ),
+    ];
 
 class DesignsScreen extends StatefulWidget {
   const DesignsScreen({super.key});
@@ -43,7 +51,9 @@ class _DesignsScreenState extends State<DesignsScreen> {
 
   Future<void> _refresh() async {
     final future = Api.drawings();
-    setState(() => _future = future);
+    setState(() {
+      _future = future;
+    });
     try {
       await future;
     } catch (_) {
@@ -110,14 +120,18 @@ class _DesignsScreenState extends State<DesignsScreen> {
                     : GridView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 14,
-                          crossAxisSpacing: 14,
-                          childAspectRatio: 0.68,
-                        ),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: 14,
+                              crossAxisSpacing: 14,
+                              childAspectRatio: 0.68,
+                            ),
                         itemCount: drawings.length,
-                        itemBuilder: (context, i) => _DrawingCard(drawing: drawings[i]),
+                        itemBuilder: (context, i) => _DrawingCard(
+                          drawing: drawings[i],
+                          onReturn: _refresh,
+                        ),
                       ),
               );
             },
@@ -130,7 +144,8 @@ class _DesignsScreenState extends State<DesignsScreen> {
 
 class _DrawingCard extends StatelessWidget {
   final Drawing drawing;
-  const _DrawingCard({required this.drawing});
+  final Future<void> Function() onReturn;
+  const _DrawingCard({required this.drawing, required this.onReturn});
 
   @override
   Widget build(BuildContext context) {
@@ -139,10 +154,17 @@ class _DrawingCard extends StatelessWidget {
     return Material(
       color: surface,
       clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(borderRadius: cardRadius, side: hairline),
+      shape: const RoundedRectangleBorder(
+        borderRadius: cardRadius,
+        side: hairline,
+      ),
       child: InkWell(
-        onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => DesignDetailScreen(drawing))),
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => DesignDetailScreen(drawing)),
+          );
+          if (context.mounted) await onReturn();
+        },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -156,11 +178,20 @@ class _DrawingCard extends StatelessWidget {
                       top: 10,
                       left: 10,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: const BoxDecoration(color: surface, borderRadius: pillRadius),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: const BoxDecoration(
+                          color: surface,
+                          borderRadius: pillRadius,
+                        ),
                         child: Text(
                           drawing.spaceLabel!,
-                          style: microStyle(color: ink, weight: FontWeight.w600),
+                          style: microStyle(
+                            color: ink,
+                            weight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -173,7 +204,7 @@ class _DrawingCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    drawing.title,
+                    '${drawing.title} · V${drawing.revisionNumber}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: display(14.5),
@@ -190,7 +221,10 @@ class _DrawingCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(formatDate(drawing.sharedAt), style: bodyText(11.5, color: inkFaint)),
+                  Text(
+                    formatDate(drawing.sharedAt),
+                    style: bodyText(11.5, color: inkFaint),
+                  ),
                 ],
               ),
             ),

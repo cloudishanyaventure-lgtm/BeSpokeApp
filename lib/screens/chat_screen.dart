@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../models.dart';
@@ -123,16 +124,19 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           IconButton(
-            // No url_launcher dependency — show the number instead of dialling.
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  (_designer?.phone ?? '').isEmpty
-                      ? 'No phone number on file yet.'
-                      : '$_designerName · ${_designer!.phone}',
-                ),
-              ),
-            ),
+            // No url_launcher dependency — copy the number instead of dialling.
+            onPressed: () async {
+              final phone = _designer?.phone ?? '';
+              final messenger = ScaffoldMessenger.of(context);
+              if (phone.isEmpty) {
+                messenger.showSnackBar(
+                    const SnackBar(content: Text('No phone number on file yet.')));
+                return;
+              }
+              await Clipboard.setData(ClipboardData(text: phone));
+              messenger.showSnackBar(
+                  SnackBar(content: Text('Number copied · $phone')));
+            },
             icon: const Icon(Icons.call_outlined, size: 20),
           ),
           const SizedBox(width: 6),

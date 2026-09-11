@@ -17,7 +17,7 @@ class ProposalsScreen extends StatefulWidget {
 class _ProposalsScreenState extends State<ProposalsScreen> {
   late Future<List<Quote>> _future = Api.quotes();
 
-  void _reload() => setState(() => _future = Api.quotes());
+  void _reload() => setState(() { _future = Api.quotes(); });
 
   Future<void> _open(Quote quote) async {
     final decided = await Navigator.of(context).push<bool>(

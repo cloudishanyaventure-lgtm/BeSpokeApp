@@ -19,6 +19,7 @@ class DrawingImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if ((path ?? '').startsWith('/api/documents/')) return PrivateDrawingImage(path!);
     final url = fileUrl(path);
     if (url.isEmpty) return _placeholder();
     return Image.network(
@@ -119,7 +120,7 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Text(d.title, style: display(24, height: 1.2)),
+          Text('${d.title} · V${d.revisionNumber}', style: display(24, height: 1.2)),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -187,7 +188,11 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
             ),
           ],
           // APPROVED = through studio review, now awaiting the customer.
-          if (d.status == 'APPROVED') ...[
+          if (d.supersededAt != null) ...[
+            const SizedBox(height: 16),
+            Text('Previous version — your feedback and approval are preserved.', style: bodyText(13, color: inkFaint)),
+          ],
+          if (d.status == 'APPROVED' && d.supersededAt == null) ...[
             const SizedBox(height: 24),
             Row(
               children: [
@@ -270,6 +275,7 @@ class _NoteSheetState extends State<NoteSheet> {
             controller: _note,
             autofocus: true,
             maxLines: 4,
+            maxLength: 500,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(hintText: widget.hint),
           ),
@@ -282,4 +288,20 @@ class _NoteSheetState extends State<NoteSheet> {
       ),
     );
   }
+}
+
+class PrivateDrawingImage extends StatefulWidget {
+  final String path;
+  final BoxFit fit;
+  const PrivateDrawingImage(this.path,{super.key,this.fit=BoxFit.cover});
+  @override State<PrivateDrawingImage> createState()=>_PrivateDrawingImageState();
+}
+class _PrivateDrawingImageState extends State<PrivateDrawingImage> {
+  late var future=Api.privateFile(widget.path);
+  @override void didUpdateWidget(covariant PrivateDrawingImage old){super.didUpdateWidget(old);if(old.path!=widget.path)future=Api.privateFile(widget.path);}
+  @override Widget build(BuildContext context)=>FutureBuilder(future:future,builder:(context,snapshot){
+    if(snapshot.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=Api.privateFile(widget.path)),child:const Text('Retry preview')));
+    if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
+    return Image.memory(snapshot.data!,fit:widget.fit);
+  });
 }

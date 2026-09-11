@@ -40,7 +40,7 @@ class PaymentsScreen extends StatefulWidget {
 class _PaymentsScreenState extends State<PaymentsScreen> {
   late Future<List<Invoice>> _future = Api.invoices();
 
-  void _reload() => setState(() => _future = Api.invoices());
+  void _reload() => setState(() { _future = Api.invoices(); });
 
   @override
   Widget build(BuildContext context) {

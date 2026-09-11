@@ -7,7 +7,6 @@ const bg = Color(0xFFFDF3EF); // warm blush app background
 const surface = Color(0xFFFFFFFF); // cards
 const surfaceTint = Color(0xFFFBEDE6); // banners, chips, inset panels
 const terra = Color(0xFFB4552D); // brand, primary, active tab, links
-const terraDeep = Color(0xFF9A4525); // pressed
 const ink = Color(0xFF2B2523); // headings and body
 const inkMuted = Color(0xFF6B615C); // secondary text
 const inkFaint = Color(0xFF9C918B); // captions, inactive tabs
@@ -18,8 +17,6 @@ const warn = Color(0xFFB7791F);
 const warnSoft = Color(0xFFF9EFDC);
 const bad = Color(0xFFB3403A);
 
-/// Screen padding / card padding / gap rhythm.
-const screenPad = EdgeInsets.all(20);
 const cardRadius = BorderRadius.all(Radius.circular(16));
 const pillRadius = BorderRadius.all(Radius.circular(999));
 const hairline = BorderSide(color: line, width: 1);

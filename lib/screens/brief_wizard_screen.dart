@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
 
@@ -30,43 +31,58 @@ Future<void> openBriefWizard(BuildContext context, {VoidCallback? onSaved}) asyn
   }
 }
 
-// ---- option lists (mirror of frontend/lib/domain.ts) ------------------------
+// ---- option lists (served from /api/public/options, like the web wizard) ----
 
-const _segments = ['Residential', 'Commercial'];
+List<String> get _segments =>
+    optionLabels('PROJECT_SEGMENT', const ['Residential', 'Commercial']);
 
-const _spaceTypes = [
-  'Apartment',
-  'Builder floor',
-  'Villa',
-  'Independent house',
-  'Commercial space',
-];
+// Space type stores the PROPERTY_TYPE label, matching the web wizard.
+List<String> get _spaceTypes => propertyTypes.values.toList();
 
-const _residentialScopes = [
+List<String> get _residentialScopes => optionLabels('RESIDENTIAL_SCOPE', const [
   'Full home interiors',
   'Renovation of selected rooms',
   'Modular kitchen & wardrobes',
   'Styling & decor refresh',
   'Home office setup',
-];
+]);
 
-const _commercialScopes = [
+List<String> get _commercialScopes => optionLabels('COMMERCIAL_SCOPE', const [
   'Commercial fit-out',
   'Full office interiors',
   'Styling & decor refresh',
-];
+]);
 
+// Not admin-managed — the web wizard hardcodes these too.
 const _floorOptions = ['1', '2', '3', '4+'];
 
-const _occupancyOptions = [
+List<String> get _occupancyOptions => optionLabels('OCCUPANCY', const [
   'Occupied — living in the space',
   'Vacant — possession taken',
   'Under construction / awaiting possession',
-];
+]);
 
-const _guestFrequency = ['Rarely', 'Monthly', 'Weekly', 'Almost daily'];
+List<String> get _guestFrequency =>
+    optionLabels('GUEST_FREQUENCY', const ['Rarely', 'Monthly', 'Weekly', 'Almost daily']);
 
-const roomChoices = <({String roomType, String label, String blurb})>[
+/// The blurbs are app copy, not server data — keyed by room type, with a
+/// generic line for rooms the admin adds later.
+const _roomBlurbs = {
+  'LIVING_ROOM': 'Where everyone gathers',
+  'KITCHEN': 'The working heart',
+  'MASTER_BEDROOM': 'Your retreat',
+  'BEDROOM': 'Guest & family rooms',
+  'KIDS_ROOM': 'Play, study, sleep',
+  'BATHROOM': 'Wet areas & fittings',
+  'DINING': 'Meals & hosting',
+  'STUDY': 'Focus & calls',
+  'BALCONY': 'A breath of outdoors',
+  'TERRACE': 'Open-air living',
+  'POOJA': 'A quiet, sacred corner',
+  'FOYER': 'First impressions',
+};
+
+const _fallbackRoomChoices = <({String roomType, String label, String blurb})>[
   (roomType: 'LIVING_ROOM', label: 'Living room', blurb: 'Where everyone gathers'),
   (roomType: 'KITCHEN', label: 'Kitchen', blurb: 'The working heart'),
   (roomType: 'MASTER_BEDROOM', label: 'Master bedroom', blurb: 'Your retreat'),
@@ -80,6 +96,19 @@ const roomChoices = <({String roomType, String label, String blurb})>[
   (roomType: 'POOJA', label: 'Pooja room', blurb: 'A quiet, sacred corner'),
   (roomType: 'FOYER', label: 'Foyer / entrance', blurb: 'First impressions'),
 ];
+
+List<({String roomType, String label, String blurb})> get roomChoices {
+  final options = platformOptions['ROOM_CHOICE'];
+  if (options == null || options.isEmpty) return _fallbackRoomChoices;
+  return [
+    for (final o in options)
+      (
+        roomType: o.value,
+        label: o.label,
+        blurb: _roomBlurbs[o.value] ?? 'Part of your project',
+      ),
+  ];
+}
 
 const _multiInstance = {'BEDROOM', 'BATHROOM'};
 

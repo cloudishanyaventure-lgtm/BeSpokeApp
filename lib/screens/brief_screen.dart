@@ -108,7 +108,7 @@ class _BriefScreenState extends State<BriefScreen> {
 
   Future<void> _reload() async {
     final future = Api.requirementForm();
-    setState(() => _future = future);
+    setState(() { _future = future; });
     try {
       await future;
     } catch (_) {
@@ -134,7 +134,7 @@ class _BriefScreenState extends State<BriefScreen> {
           if (snap.hasError) {
             return ErrorView(
               snap.error.toString(),
-              onRetry: () => setState(() => _future = Api.requirementForm()),
+              onRetry: () => setState(() { _future = Api.requirementForm(); }),
             );
           }
           final form = snap.data;
@@ -169,9 +169,20 @@ class _Brief extends StatefulWidget {
 }
 
 class _BriefState extends State<_Brief> {
-  late final Future<List<Drawing>> _drawings = Api.drawings();
-  late final Future<List<BriefActivity>> _activities = Api.requirementFormActivities();
+  late Future<List<Drawing>> _drawings = Api.drawings();
+  late Future<List<BriefActivity>> _activities = Api.requirementFormActivities();
   bool _busy = false;
+
+  /// reload() hands this State a fresh form but keeps it alive — refetch the
+  /// side lists too, or they stay frozen at first load.
+  @override
+  void didUpdateWidget(covariant _Brief old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.form, widget.form)) {
+      _drawings = Api.drawings();
+      _activities = Api.requirementFormActivities();
+    }
+  }
 
   RequirementForm get form => widget.form;
 
