@@ -1,4 +1,4 @@
-package `in`.bespoke.bespoke_customer
+package `in`.bespokedesign.customer
 
 import io.flutter.embedding.android.FlutterActivity
 

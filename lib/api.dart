@@ -19,9 +19,10 @@ int _intValue(dynamic value) => value is num ? value.toInt() : 0;
 ///   flutter run --dart-define=API_URL=http://localhost:8080  # iOS simulator
 String get apiBase {
   const configured = String.fromEnvironment('API_URL');
-  // The API's own domain (production.env.example API_URL) — never a web frontend,
-  // which would answer every request with Next.js HTML.
-  if (configured.isEmpty) return 'https://api.bespokedesign.in';
+  // The web app's own origin: /api/* is served by the Spring backend behind it,
+  // so these paths return JSON, not Next.js HTML. There is no api. subdomain —
+  // it does not resolve.
+  if (configured.isEmpty) return 'https://bespokedesign.in';
   return configured.replaceAll(RegExp(r'/$'), '');
 }
 
