@@ -39,7 +39,13 @@ const _filters =
     ];
 
 class DesignsScreen extends StatefulWidget {
-  const DesignsScreen({super.key});
+  const DesignsScreen({super.key, this.initialFilter = 0, this.showHeading = true});
+
+  /// False when pushed under an app bar that already names the page.
+  final bool showHeading;
+
+  /// Index into the filter chips: 1 = awaiting approval, 3 = final.
+  final int initialFilter;
 
   @override
   State<DesignsScreen> createState() => _DesignsScreenState();
@@ -47,7 +53,21 @@ class DesignsScreen extends StatefulWidget {
 
 class _DesignsScreenState extends State<DesignsScreen> {
   late Future<List<Drawing>> _future = Api.drawings();
-  int _filter = 0;
+  late int _filter = widget.initialFilter;
+  final _chipKeys = List.generate(_filters.length, (_) => GlobalKey());
+
+  @override
+  void initState() {
+    super.initState();
+    // Deep links preselect a later chip; scroll it into view so the active
+    // filter is never hidden off the right edge.
+    if (widget.initialFilter > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final chip = _chipKeys[widget.initialFilter].currentContext;
+        if (chip != null) Scrollable.ensureVisible(chip, alignment: 0.5, duration: Duration.zero);
+      });
+    }
+  }
 
   Future<void> _refresh() async {
     final future = Api.drawings();
@@ -66,34 +86,38 @@ class _DesignsScreenState extends State<DesignsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-          child: Text('Designs', style: display(26)),
-        ),
-        SizedBox(
-          height: 62,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-            itemCount: _filters.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, i) => ChoiceChip(
-              label: Text(_filters[i].label),
-              selected: _filter == i,
-              onSelected: (_) => setState(() => _filter = i),
-            ),
+        if (widget.showHeading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            child: Text('Designs', style: display(26)),
           ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: Row(children: [
+            for (var i = 0; i < _filters.length; i++)
+              Padding(
+                padding: EdgeInsets.only(right: i == _filters.length - 1 ? 0 : 8),
+                child: ChoiceChip(
+                  key: _chipKeys[i],
+                  label: Text(_filters[i].label),
+                  selected: _filter == i,
+                  onSelected: (_) => setState(() { _filter = i; }),
+                ),
+              ),
+          ]),
         ),
         Expanded(
           child: FutureBuilder<List<Drawing>>(
             future: _future,
             builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
+              if (snap.connectionState == ConnectionState.waiting &&
+                  !snap.hasData) {
                 return const LoadingView(message: 'Loading your designs');
               }
               if (snap.hasError || !snap.hasData) {
                 return ErrorView(
-                  snap.error?.toString() ?? "Couldn't load your designs",
+                  userMessage(snap.error),
                   onRetry: _refresh,
                 );
               }

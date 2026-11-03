@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/native.dart';
 import '../widgets/widgets.dart';
 import 'design_detail_screen.dart';
 
@@ -10,25 +11,58 @@ import 'design_detail_screen.dart';
 /// Mirror of the web workspace's Documents tab: contracts and handover
 /// records shared with the customer can be accepted or sent back.
 class DocumentsScreen extends StatefulWidget {
-  const DocumentsScreen({super.key});
+  const DocumentsScreen({super.key, this.loadDocuments, this.decideDocument});
+
+  final Future<List<ProjectDocument>> Function()? loadDocuments;
+  final Future<ProjectDocument> Function(int, String, String?)? decideDocument;
 
   @override
   State<DocumentsScreen> createState() => _DocumentsScreenState();
 }
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
+  final int? _leadId = Api.selectedLeadId.value;
+  final int _session = Api.sessionVersion;
+  final int _generation = Api.projectGeneration;
   late Future<List<ProjectDocument>> _future = _load();
+  List<ProjectDocument> _documents = const [];
+
+  void _ensureScope() {
+    if (_session != Api.sessionVersion ||
+        _generation != Api.projectGeneration) {
+      throw ApiException(
+        'The selected project changed. Reopen its documents to continue.',
+        0,
+      );
+    }
+  }
+
   int? _busyId;
+  bool _asking = false;
 
   Future<List<ProjectDocument>> _load() async {
-    final journey = await Api.journey();
-    final lead = journey.lead;
-    return lead == null ? const [] : Api.projectDocuments(lead.id);
+    _ensureScope();
+    List<ProjectDocument> documents;
+    if (widget.loadDocuments != null) {
+      documents = await widget.loadDocuments!();
+    } else {
+      final leadId = _leadId ?? (await Api.journey(leadId: _leadId)).lead?.id;
+      _ensureScope();
+      documents = leadId == null
+          ? const []
+          : await Api.projectDocuments(leadId);
+    }
+    _ensureScope();
+    _documents = documents;
+    return documents;
   }
 
   Future<void> _refresh() async {
+    if (_busyId != null) return;
     final future = _load();
-    setState(() { _future = future; });
+    setState(() {
+      _future = future;
+    });
     try {
       await future;
     } catch (_) {
@@ -42,30 +76,42 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     String decision, [
     String? feedback,
   ]) async {
-    setState(() => _busyId = doc.id);
+    if (_busyId != null) return;
+    setState(() { _busyId = doc.id; });
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final updated = await Api.decideDocument(doc.id, decision, feedback);
+      _ensureScope();
+      final updated =
+          await (widget.decideDocument?.call(doc.id, decision, feedback) ??
+              Api.decideDocument(doc.id, decision, feedback, _leadId));
+      _ensureScope();
       if (!mounted) return;
       setState(() {
         _busyId = null;
-        _future = Future.value([
-          for (final d in docs) d.id == updated.id ? updated : d,
-        ]);
+        _documents = [
+          for (final d in _documents) d.id == updated.id ? updated : d,
+        ];
+        _future = Future.value(_documents);
       });
-      messenger.showSnackBar(SnackBar(
-        content: Text(decision == 'ACCEPTED'
-            ? 'Accepted — your studio has been told.'
-            : 'Sent back with your feedback.'),
-      ));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            decision == 'ACCEPTED'
+                ? 'Accepted — your studio has been told.'
+                : 'Sent back with your feedback.',
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busyId = null);
-      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      setState(() { _busyId = null; });
+      messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
     }
   }
 
   Future<void> _accept(List<ProjectDocument> docs, ProjectDocument doc) async {
+    if (_asking || _busyId != null) return;
+    _asking = true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -77,8 +123,10 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text('Cancel',
-                style: bodyText(15, color: inkMuted, weight: FontWeight.w600)),
+            child: Text(
+              'Cancel',
+              style: bodyText(15, color: inkMuted, weight: FontWeight.w600),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -87,11 +135,17 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         ],
       ),
     );
+    _asking = false;
     if (confirmed != true || !mounted) return;
     await _decide(docs, doc, 'ACCEPTED');
   }
 
-  Future<void> _requestChanges(List<ProjectDocument> docs, ProjectDocument doc) async {
+  Future<void> _requestChanges(
+    List<ProjectDocument> docs,
+    ProjectDocument doc,
+  ) async {
+    if (_asking || _busyId != null) return;
+    _asking = true;
     final note = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -101,20 +155,29 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         hint: 'Clause 4 mentions the wrong handover date.',
       ),
     );
+    _asking = false;
     if (note == null || note.isEmpty || !mounted) return;
     await _decide(docs, doc, 'CHANGES_REQUESTED', note);
   }
 
   void _preview(ProjectDocument doc) {
-    if (!doc.isImage || (doc.fileUrl ?? '').isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('This file type can be viewed on the web portal.'),
-      ));
+    if (doc.contentType == 'application/pdf' && (doc.fileUrl ?? '').isNotEmpty) {
+      openPrivatePdf(context, doc.name, doc.fileUrl!);
       return;
     }
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => _DocumentViewer(title: doc.name, path: doc.fileUrl!),
-    ));
+    if (!doc.isImage || (doc.fileUrl ?? '').isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This file type can be viewed on the web portal.'),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _DocumentViewer(title: doc.name, path: doc.fileUrl!),
+      ),
+    );
   }
 
   @override
@@ -129,7 +192,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       body: FutureBuilder<List<ProjectDocument>>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
+          // Keep showing the current list while a refresh is in flight.
+          if (snap.connectionState == ConnectionState.waiting &&
+              !snap.hasData) {
             return const LoadingView(message: 'Loading your documents');
           }
           if (snap.hasError || !snap.hasData) {
@@ -150,7 +215,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                       EmptyState(
                         icon: Icons.folder_open_outlined,
                         title: 'No documents yet',
-                        message: 'Project files, agreements and handover '
+                        message:
+                            'Project files, agreements and handover '
                             'records will appear here.',
                       ),
                     ],
@@ -163,6 +229,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                     itemBuilder: (context, i) => _DocumentCard(
                       doc: docs[i],
                       busy: _busyId == docs[i].id,
+                      disabled: _busyId != null,
                       onPreview: () => _preview(docs[i]),
                       onAccept: () => _accept(docs, docs[i]),
                       onRequestChanges: () => _requestChanges(docs, docs[i]),
@@ -178,6 +245,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 class _DocumentCard extends StatelessWidget {
   final ProjectDocument doc;
   final bool busy;
+  final bool disabled;
   final VoidCallback onPreview;
   final VoidCallback onAccept;
   final VoidCallback onRequestChanges;
@@ -185,6 +253,7 @@ class _DocumentCard extends StatelessWidget {
   const _DocumentCard({
     required this.doc,
     required this.busy,
+    required this.disabled,
     required this.onPreview,
     required this.onAccept,
     required this.onRequestChanges,
@@ -216,8 +285,11 @@ class _DocumentCard extends StatelessWidget {
                         ? PrivateDrawingImage(doc.fileUrl!)
                         : Container(
                             color: surfaceTint,
-                            child: const Icon(Icons.description_outlined,
-                                size: 24, color: terra),
+                            child: const Icon(
+                              Icons.description_outlined,
+                              size: 24,
+                              color: terra,
+                            ),
                           ),
                   ),
                 ),
@@ -249,8 +321,10 @@ class _DocumentCard extends StatelessWidget {
           ),
           if (doc.supersededAt != null) ...[
             const SizedBox(height: 10),
-            Text('Previous version — a newer one has been shared.',
-                style: bodyText(12.5, color: inkFaint)),
+            Text(
+              'Previous version — a newer one has been shared.',
+              style: bodyText(12.5, color: inkFaint),
+            ),
           ],
           if (doc.decidedAt != null) ...[
             const SizedBox(height: 10),
@@ -267,23 +341,16 @@ class _DocumentCard extends StatelessWidget {
           ],
           if (doc.needsDecision) ...[
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlineButton(
-                    label: 'Request changes',
-                    onPressed: busy ? null : onRequestChanges,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: PrimaryButton(
-                    label: 'Accept',
-                    busy: busy,
-                    onPressed: onAccept,
-                  ),
-                ),
-              ],
+            DecisionButtons(
+              secondary: OutlineButton(
+                label: 'Request changes',
+                onPressed: disabled ? null : onRequestChanges,
+              ),
+              primary: PrimaryButton(
+                label: 'Accept',
+                busy: busy,
+                onPressed: disabled ? null : onAccept,
+              ),
             ),
           ],
         ],
@@ -300,15 +367,15 @@ class _DocumentViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          backgroundColor: bg,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          title: Text(title, style: display(16), overflow: TextOverflow.ellipsis),
-        ),
-        body: InteractiveViewer(
-          maxScale: 5,
-          child: Center(child: PrivateDrawingImage(path, fit: BoxFit.contain)),
-        ),
-      );
+    appBar: AppBar(
+      backgroundColor: bg,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      title: Text(title, style: display(16), overflow: TextOverflow.ellipsis),
+    ),
+    body: InteractiveViewer(
+      maxScale: 5,
+      child: Center(child: PrivateDrawingImage(path, fit: BoxFit.contain)),
+    ),
+  );
 }

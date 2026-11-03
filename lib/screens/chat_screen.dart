@@ -1,22 +1,58 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/native.dart';
 import '../widgets/widgets.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  const ChatScreen({
+    super.key,
+    this.drawingId,
+    this.loadMessages,
+    this.sendMessage,
+    this.loadJourney,
+  });
+
+  final int? drawingId;
+  final Future<List<Message>> Function()? loadMessages;
+  final Future<Message> Function(String)? sendMessage;
+  final Future<Journey> Function()? loadJourney;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _input = TextEditingController();
+  final int? _leadId = Api.selectedLeadId.value;
+  final int _session = Api.sessionVersion;
+  final int _generation = Api.projectGeneration;
+  bool _refreshing = false;
+  int _revision = 0;
+
+  bool get _current =>
+      mounted &&
+      _session == Api.sessionVersion &&
+      _generation == Api.projectGeneration;
+
+  Future<List<Message>> _fetchMessages() =>
+      widget.loadMessages?.call() ??
+      Api.messages(leadId: _leadId, drawingId: widget.drawingId);
+
+  void _scopeChanged() {
+    if (_current || !mounted) return;
+    _poll?.cancel();
+    setState(() {
+      _loading = false;
+      _error =
+          'The selected project changed. Reopen its conversation to continue.';
+    });
+  }
+
   Timer? _poll;
   List<Message> _messages = const [];
   DesignerCard? _designer;
@@ -28,70 +64,122 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Api.selectedLeadId.addListener(_scopeChanged);
+    Api.authenticated.addListener(_scopeChanged);
     _load();
     // Header only — a failure here just leaves the generic studio label.
-    Api.journey().then((j) {
-      if (mounted) setState(() => _designer = j.designer);
-    }).catchError((_) {});
+    (widget.loadJourney?.call() ?? Api.journey(leadId: _leadId))
+        .then((j) {
+          if (_current) setState(() { _designer = j.designer; });
+        })
+        .catchError((_) {});
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    Api.selectedLeadId.removeListener(_scopeChanged);
+    Api.authenticated.removeListener(_scopeChanged);
     _input.dispose();
     super.dispose();
   }
 
+  // Don't poll while the app is in the background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _poll?.cancel();
+      _poll = null;
+    } else if (state == AppLifecycleState.resumed &&
+        !_loading && !_locked && _error == null && _current) {
+      _startPoll();
+      _refresh();
+    }
+  }
+
+  void _startPoll() =>
+      _poll ??= Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _locked = false;
+      _error = null;
+    });
+    _load();
+  }
+
   Future<void> _load() async {
     try {
-      final messages = await Api.messages();
-      if (!mounted) return;
+      final messages = await _fetchMessages();
+      if (!_current) {
+        _scopeChanged();
+        return;
+      }
       setState(() {
         _messages = messages;
         _loading = false;
       });
       // Locked threads never poll (MOBILE_APP.md §3k).
-      _poll ??= Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+      _startPoll();
     } catch (e) {
       if (!mounted) return;
       final locked = e is ApiException && e.isLocked;
       setState(() {
         _loading = false;
         _locked = locked;
-        _error = locked ? null : e.toString();
+        _error = locked ? null : userMessage(e);
       });
     }
   }
 
   Future<void> _refresh() async {
+    if (!_current || _refreshing || _sending) return;
+    _refreshing = true;
+    final revision = _revision;
     try {
-      final messages = await Api.messages();
-      if (!mounted) return;
-      final last = _messages.isEmpty ? -1 : _messages.last.id;
-      final incoming = messages.isEmpty ? -1 : messages.last.id;
-      if (messages.length == _messages.length && last == incoming) return;
-      setState(() => _messages = messages);
+      final messages = await _fetchMessages();
+      if (!_current || _sending || revision != _revision) return;
+      setState(() { _messages = messages; });
     } catch (_) {
       // A dropped poll is not worth interrupting the thread for.
+    } finally {
+      _refreshing = false;
     }
   }
 
   Future<void> _send() async {
-    final body = _input.text.trim();
-    if (body.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    final draft = _input.text;
+    final body = draft.trim();
+    if (body.isEmpty || _sending || !_current) return;
+    _revision++;
+    setState(() { _sending = true; });
     try {
-      final message = await Api.sendMessage(body);
-      if (!mounted) return;
+      final message =
+          await (widget.sendMessage?.call(body) ??
+              Api.sendMessage(
+                body,
+                leadId: _leadId,
+                drawingId: widget.drawingId,
+              ));
+      if (!_current) {
+        if (mounted) setState(() { _sending = false; });
+        return;
+      }
+      _revision++;
       setState(() {
-        _messages = [..._messages, message];
+        _messages = [..._messages.where((m) => m.id != message.id), message];
         _sending = false;
       });
-      _input.clear();
+      if (_input.text == draft) _input.clear();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _sending = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      setState(() { _sending = false; });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(userMessage(e))));
     }
   }
 
@@ -114,9 +202,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_designerName, style: display(16)),
+                  Text(_designerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(16)),
                   const SizedBox(height: 3),
-                  MicroLabel(_designer?.title ?? 'BeSpoke studio'),
+                  MicroLabel(
+                    widget.drawingId == null
+                        ? (_designer?.title ?? 'BeSpoke studio')
+                        : 'Drawing discussion',
+                  ),
                 ],
               ),
             ),
@@ -124,18 +216,16 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           IconButton(
-            // No url_launcher dependency — copy the number instead of dialling.
-            onPressed: () async {
+            tooltip: 'Call $_designerName',
+            onPressed: () {
               final phone = _designer?.phone ?? '';
-              final messenger = ScaffoldMessenger.of(context);
               if (phone.isEmpty) {
-                messenger.showSnackBar(
-                    const SnackBar(content: Text('No phone number on file yet.')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('No phone number on file yet.')),
+                );
                 return;
               }
-              await Clipboard.setData(ClipboardData(text: phone));
-              messenger.showSnackBar(
-                  SnackBar(content: Text('Number copied · $phone')));
+              openExternal(context, telUrl(phone));
             },
             icon: const Icon(Icons.call_outlined, size: 20),
           ),
@@ -147,56 +237,60 @@ class _ChatScreenState extends State<ChatScreen> {
         child: _loading
             ? const LoadingView(message: 'Opening your thread')
             : _locked
-                ? const EmptyState(
-                    icon: Icons.lock_outline_rounded,
-                    title: 'Messaging opens once a studio accepts your project',
-                    message: "We're matching you now. As soon as a studio takes your "
-                        'project on, you can talk to your designer right here.',
-                  )
-                : _error != null
-                    ? ErrorView(_error!, onRetry: () {
-                        setState(() {
-                          _loading = true;
-                          _error = null;
-                        });
-                        _load();
-                      })
-                    : Column(
-                        children: [
-                          Expanded(
-                            child: _messages.isEmpty
-                                ? EmptyState(
-                                    icon: Icons.chat_bubble_outline_rounded,
-                                    title: 'Say hello',
-                                    message:
-                                        'Ask $_designerName anything — samples, timelines, '
-                                        'a change of heart about the kitchen.',
-                                  )
-                                : ListView.builder(
-                                    reverse: true,
-                                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                                    itemCount: _messages.length,
-                                    itemBuilder: (context, i) {
-                                      final index = _messages.length - 1 - i;
-                                      final message = _messages[index];
-                                      final previous =
-                                          index == 0 ? null : _messages[index - 1];
-                                      return _Bubble(
-                                        message: message,
-                                        showSender: !message.fromCustomer &&
-                                            previous?.senderId != message.senderId,
-                                      );
-                                    },
-                                  ),
+            ? EmptyState(
+                icon: Icons.lock_outline_rounded,
+                title: 'Messaging opens once a studio accepts your project',
+                message:
+                    "We're matching you now. As soon as a studio takes your "
+                    'project on, you can talk to your designer right here.',
+                action: TextButton(
+                  onPressed: _retry,
+                  child: const Text('Check again'),
+                ),
+              )
+            : _error != null
+            ? ErrorView(
+                _error!,
+                onRetry: _current ? _retry : null,
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: _messages.isEmpty
+                        ? EmptyState(
+                            icon: Icons.chat_bubble_outline_rounded,
+                            title: 'Say hello',
+                            message:
+                                'Ask $_designerName anything — samples, timelines, '
+                                'a change of heart about the kitchen.',
+                          )
+                        : ListView.builder(
+                            reverse: true,
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                            itemCount: _messages.length,
+                            itemBuilder: (context, i) {
+                              final index = _messages.length - 1 - i;
+                              final message = _messages[index];
+                              final previous = index == 0
+                                  ? null
+                                  : _messages[index - 1];
+                              return _Bubble(
+                                message: message,
+                                showSender:
+                                    !message.fromCustomer &&
+                                    previous?.senderId != message.senderId,
+                              );
+                            },
                           ),
-                          _Composer(
-                            controller: _input,
-                            hint: 'Message $_designerName…',
-                            sending: _sending,
-                            onSend: _send,
-                          ),
-                        ],
-                      ),
+                  ),
+                  _Composer(
+                    controller: _input,
+                    hint: 'Message $_designerName…',
+                    sending: _sending,
+                    onSend: _send,
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -213,7 +307,9 @@ class _Bubble extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
-        crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: mine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           if (showSender) ...[
             Padding(
@@ -222,7 +318,9 @@ class _Bubble extends StatelessWidget {
             ),
           ],
           ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.76,
+            ),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               decoration: BoxDecoration(
@@ -235,9 +333,21 @@ class _Bubble extends StatelessWidget {
                   bottomRight: Radius.circular(mine ? 4 : 16),
                 ),
               ),
-              child: Text(
-                message.body,
-                style: bodyText(14.5, color: mine ? Colors.white : ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (message.drawingId != null) ...[
+                    Text(
+                      'On drawing #${message.drawingId}',
+                      style: bodyText(11, color: mine ? Colors.white : terra),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  Text(
+                    message.body,
+                    style: bodyText(14.5, color: mine ? Colors.white : ink),
+                  ),
+                ],
               ),
             ),
           ),
@@ -271,7 +381,10 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(color: surface, border: Border(top: hairline)),
+      decoration: const BoxDecoration(
+        color: surface,
+        border: Border(top: hairline),
+      ),
       padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -294,14 +407,21 @@ class _Composer extends StatelessWidget {
             child: InkWell(
               onTap: sending ? null : onSend,
               child: SizedBox(
-                height: 44,
-                width: 44,
+                height: 48,
+                width: 48,
                 child: sending
                     ? const Padding(
                         padding: EdgeInsets.all(13),
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
-                    : const Icon(Icons.send_rounded, size: 19, color: Colors.white),
+                    : const Icon(
+                        Icons.send_rounded,
+                        size: 19,
+                        color: Colors.white,
+                      ),
               ),
             ),
           ),

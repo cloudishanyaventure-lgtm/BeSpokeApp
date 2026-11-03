@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -11,7 +13,8 @@ class DrawingImage extends StatelessWidget {
   final String? path;
   const DrawingImage(this.path, {super.key});
 
-  static Widget _placeholder([IconData icon = Icons.architecture_rounded]) => Container(
+  static Widget _placeholder([IconData icon = Icons.architecture_rounded]) =>
+      Container(
         color: surfaceTint,
         alignment: Alignment.center,
         child: Icon(icon, size: 30, color: terra.withValues(alpha: 0.45)),
@@ -19,13 +22,16 @@ class DrawingImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if ((path ?? '').startsWith('/api/documents/')) return PrivateDrawingImage(path!);
+    if ((path ?? '').startsWith('/api/documents/')) {
+      return PrivateDrawingImage(path!);
+    }
     final url = fileUrl(path);
     if (url.isEmpty) return _placeholder();
     return Image.network(
       url,
       fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => _placeholder(Icons.image_not_supported_outlined),
+      errorBuilder: (_, _, _) =>
+          _placeholder(Icons.image_not_supported_outlined),
       loadingBuilder: (context, child, progress) =>
           progress == null ? child : Container(color: surfaceTint),
     );
@@ -41,15 +47,37 @@ class DesignDetailScreen extends StatefulWidget {
 }
 
 class _DesignDetailScreenState extends State<DesignDetailScreen> {
+  final int? _leadId = Api.selectedLeadId.value;
+  final int _session = Api.sessionVersion;
+  final int _generation = Api.projectGeneration;
+
+  void _ensureScope() {
+    if (_leadId != Api.selectedLeadId.value ||
+        _session != Api.sessionVersion ||
+        _generation != Api.projectGeneration) {
+      throw ApiException(
+        'Your project changed. Reopen this document to continue.',
+        0,
+      );
+    }
+  }
+
   late Drawing _drawing = widget.drawing;
   bool _busy = false;
 
   /// Runs the real approval endpoints and re-renders with the returned
   /// drawing, so the new status (FINAL / WIP) shows immediately.
   Future<void> _decide(Future<Drawing> Function() action, String toast) async {
-    setState(() => _busy = true);
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
+      _ensureScope();
+      if (_drawing.leadId != null && _drawing.leadId != _leadId) {
+        throw ApiException('This drawing belongs to a different project.', 404);
+      }
+      setState(() {
+        _busy = true;
+      });
       final updated = await action();
       if (!mounted) return;
       setState(() {
@@ -59,8 +87,10 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
       messenger.showSnackBar(SnackBar(content: Text(toast)));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      setState(() {
+        _busy = false;
+      });
+      messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
     }
   }
 
@@ -101,7 +131,10 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
         children: [
           ClipRRect(
             borderRadius: cardRadius,
-            child: AspectRatio(aspectRatio: 4 / 3, child: DrawingImage(d.fileUrl)),
+            child: AspectRatio(
+              aspectRatio: 4 / 3,
+              child: DrawingImage(d.fileUrl),
+            ),
           ),
           const SizedBox(height: 18),
           Wrap(
@@ -111,16 +144,31 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
             children: [
               for (final chip in chips)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                  decoration: const BoxDecoration(color: surfaceTint, borderRadius: pillRadius),
-                  child: Text(chip, style: microStyle(color: terra, weight: FontWeight.w700)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: surfaceTint,
+                    borderRadius: pillRadius,
+                  ),
+                  child: Text(
+                    chip,
+                    style: microStyle(color: terra, weight: FontWeight.w700),
+                  ),
                 ),
               if (d.sharedAt != null)
-                Text('shared ${formatDate(d.sharedAt)}', style: bodyText(12.5, color: inkFaint)),
+                Text(
+                  'shared ${formatDate(d.sharedAt)}',
+                  style: bodyText(12.5, color: inkFaint),
+                ),
             ],
           ),
           const SizedBox(height: 12),
-          Text('${d.title} · V${d.revisionNumber}', style: display(24, height: 1.2)),
+          Text(
+            '${d.title} · V${d.revisionNumber}',
+            style: display(24, height: 1.2),
+          ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -159,7 +207,10 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(d.uploadedByName ?? 'Your studio', style: display(15)),
+                            Text(
+                              d.uploadedByName ?? 'Your studio',
+                              style: display(15),
+                            ),
                             const SizedBox(height: 3),
                             const MicroLabel("Designer's note"),
                           ],
@@ -168,7 +219,10 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  Text(d.notes!, style: bodyText(14, style: FontStyle.italic, color: ink)),
+                  Text(
+                    d.notes!,
+                    style: bodyText(14, style: FontStyle.italic, color: ink),
+                  ),
                 ],
               ),
             ),
@@ -190,30 +244,26 @@ class _DesignDetailScreenState extends State<DesignDetailScreen> {
           // APPROVED = through studio review, now awaiting the customer.
           if (d.supersededAt != null) ...[
             const SizedBox(height: 16),
-            Text('Previous version — your feedback and approval are preserved.', style: bodyText(13, color: inkFaint)),
+            Text(
+              'Previous version — your feedback and approval are preserved.',
+              style: bodyText(13, color: inkFaint),
+            ),
           ],
           if (d.status == 'APPROVED' && d.supersededAt == null) ...[
             const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlineButton(
-                    label: 'Request changes',
-                    onPressed: _busy ? null : _requestChanges,
-                  ),
+            DecisionButtons(
+              secondary: OutlineButton(
+                label: 'Request changes',
+                onPressed: _busy ? null : _requestChanges,
+              ),
+              primary: PrimaryButton(
+                label: 'Approve design',
+                busy: _busy,
+                onPressed: () => _decide(
+                  () => Api.approveDrawing(d.id),
+                  'Design approved — it is now final.',
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: PrimaryButton(
-                    label: 'Approve design',
-                    busy: _busy,
-                    onPressed: () => _decide(
-                      () => Api.approveDrawing(d.id),
-                      'Design approved — it is now final.',
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 12),
             Text(
@@ -234,11 +284,13 @@ class NoteSheet extends StatefulWidget {
   final String heading;
   final String prompt;
   final String hint;
+  final String cta;
   const NoteSheet({
     super.key,
     required this.heading,
     required this.prompt,
     required this.hint,
+    this.cta = 'Send request',
   });
 
   @override
@@ -256,7 +308,7 @@ class _NoteSheetState extends State<NoteSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         20,
         22,
@@ -280,9 +332,14 @@ class _NoteSheetState extends State<NoteSheet> {
             decoration: InputDecoration(hintText: widget.hint),
           ),
           const SizedBox(height: 18),
-          PrimaryButton(
-            label: 'Send request',
-            onPressed: () => Navigator.of(context).pop(_note.text.trim()),
+          ListenableBuilder(
+            listenable: _note,
+            builder: (context, _) => PrimaryButton(
+              label: widget.cta,
+              onPressed: _note.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop(_note.text.trim()),
+            ),
           ),
         ],
       ),
@@ -293,15 +350,54 @@ class _NoteSheetState extends State<NoteSheet> {
 class PrivateDrawingImage extends StatefulWidget {
   final String path;
   final BoxFit fit;
-  const PrivateDrawingImage(this.path,{super.key,this.fit=BoxFit.cover});
-  @override State<PrivateDrawingImage> createState()=>_PrivateDrawingImageState();
+  const PrivateDrawingImage(this.path, {super.key, this.fit = BoxFit.cover});
+  @override
+  State<PrivateDrawingImage> createState() => _PrivateDrawingImageState();
 }
+
 class _PrivateDrawingImageState extends State<PrivateDrawingImage> {
-  late var future=Api.privateFile(widget.path);
-  @override void didUpdateWidget(covariant PrivateDrawingImage old){super.didUpdateWidget(old);if(old.path!=widget.path)future=Api.privateFile(widget.path);}
-  @override Widget build(BuildContext context)=>FutureBuilder(future:future,builder:(context,snapshot){
-    if(snapshot.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>future=Api.privateFile(widget.path)),child:const Text('Retry preview')));
-    if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
-    return Image.memory(snapshot.data!,fit:widget.fit);
-  });
+  late var future = Api.privateFile(widget.path);
+  @override
+  void didUpdateWidget(covariant PrivateDrawingImage old) {
+    super.didUpdateWidget(old);
+    if (old.path != widget.path) future = Api.privateFile(widget.path);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: future,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Center(
+          child: IconButton(
+            tooltip: 'Retry preview',
+            onPressed: () => setState(() {
+              future = Api.privateFile(widget.path);
+            }),
+            icon: const Icon(Icons.refresh_rounded, color: terra),
+          ),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      // Decode near display size so a 56px thumbnail never holds a full-res scan.
+      // ponytail: longest box side; very wide panoramas in a cover box go slightly soft.
+      return LayoutBuilder(
+        builder: (context, box) {
+          final side = [
+            box.maxWidth,
+            box.maxHeight,
+          ].where((v) => v.isFinite).fold(0.0, max);
+          return Image.memory(
+            snapshot.data!,
+            fit: widget.fit,
+            cacheWidth: side > 0
+                ? (side * MediaQuery.devicePixelRatioOf(context)).round()
+                : null,
+          );
+        },
+      );
+    },
+  );
 }

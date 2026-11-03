@@ -1,3 +1,4 @@
+import 'package:bespoke_customer/api.dart';
 import 'package:bespoke_customer/models.dart';
 import 'package:bespoke_customer/screens/notifications_screen.dart';
 import 'package:flutter/material.dart';
@@ -54,7 +55,7 @@ void main() {
           ],
           readAll: () async {
             attempts++;
-            if (attempts == 1) throw Exception('Try again');
+            if (attempts == 1) throw ApiException('Try again', 0);
             read = true;
           },
         ),

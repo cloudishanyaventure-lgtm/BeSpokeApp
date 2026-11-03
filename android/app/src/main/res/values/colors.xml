@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors lib/theme.dart: splash is the brand terracotta, app body the cream bg. -->
+    <color name="splash_background">#B4552D</color>
+    <color name="app_background">#FCF8F3</color>
+</resources>

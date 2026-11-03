@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/shell.dart';
 import 'theme.dart';
+import 'widgets/widgets.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,6 +53,16 @@ class _BeSpokeAppState extends State<BeSpokeApp> {
       title: 'BeSpoke',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // Dark status/nav icons on cream everywhere; BrandSplash overrides
+      // with light icons on terracotta (nearest region wins).
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: bg,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: child!,
+      ),
       home: Api.isSignedIn ? const SessionGate() : const OnboardingScreen(),
     );
   }
@@ -72,6 +84,7 @@ class _SessionGateState extends State<SessionGate> {
       await Api.logout();
       throw ApiException('Please use the partner app for this account.', 403);
     }
+    await Api.initializeProjects(user: user);
   }
 
   @override
@@ -79,37 +92,26 @@ class _SessionGateState extends State<SessionGate> {
     future: session,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        return const BrandSplash();
       }
       if (snapshot.hasError) {
+        final e = snapshot.error;
         return Scaffold(
           body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.cloud_off_outlined, size: 40),
-                    const SizedBox(height: 16),
-                    Text(
-                      snapshot.error.toString(),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: () => setState(() {
-                        session = validate();
-                      }),
-                      child: const Text('Try again'),
-                    ),
-                    TextButton(
-                      onPressed: Api.logout,
-                      child: const Text('Sign out'),
-                    ),
-                  ],
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ErrorView(
+                  e is ApiException
+                      ? e.message
+                      : "We couldn't open your account. Check your connection.",
+                  onRetry: () => setState(() => session = validate()),
                 ),
-              ),
+                TextButton(
+                  onPressed: Api.logout,
+                  child: const Text('Sign out'),
+                ),
+              ],
             ),
           ),
         );
@@ -118,3 +120,40 @@ class _SessionGateState extends State<SessionGate> {
     },
   );
 }
+
+/// Continues the native splash (terracotta + cream B, same spot and size)
+/// while the saved session is checked, so launch never flashes white.
+class BrandSplash extends StatelessWidget {
+  const BrandSplash({super.key});
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.light,
+    child: ColoredBox(
+      color: brandSplash,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Image.asset(
+            'assets/brand/mark.png',
+            width: 288,
+            height: 288,
+            semanticLabel: 'BeSpoke',
+          ),
+          Positioned(
+            bottom: 72,
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: bg.withValues(alpha: 0.85),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+

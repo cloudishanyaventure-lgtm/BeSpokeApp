@@ -82,7 +82,11 @@ String? _fieldValue(Map<String, dynamic> raw, String key) {
   if (value is num) {
     return switch (key) {
       'totalAreaSqft' => '${groupIndian(value.toInt())} sq ft',
-      'wfhMembers' => switch (value.toInt()) { 0 => 'No one', 1 => '1 person', final n => '$n people' },
+      'wfhMembers' => switch (value.toInt()) {
+        0 => 'No one',
+        1 => '1 person',
+        final n => '$n people',
+      },
       _ => value.toString(),
     };
   }
@@ -104,11 +108,14 @@ class BriefScreen extends StatefulWidget {
 }
 
 class _BriefScreenState extends State<BriefScreen> {
-  late Future<RequirementForm?> _future = Api.requirementForm();
+  final int? _leadId = Api.selectedLeadId.value;
+  late Future<RequirementForm?> _future = Api.requirementForm(leadId: _leadId);
 
   Future<void> _reload() async {
-    final future = Api.requirementForm();
-    setState(() { _future = future; });
+    final future = Api.requirementForm(leadId: _leadId);
+    setState(() {
+      _future = future;
+    });
     try {
       await future;
     } catch (_) {
@@ -133,8 +140,10 @@ class _BriefScreenState extends State<BriefScreen> {
           }
           if (snap.hasError) {
             return ErrorView(
-              snap.error.toString(),
-              onRetry: () => setState(() { _future = Api.requirementForm(); }),
+              userMessage(snap.error),
+              onRetry: () => setState(() {
+                _future = Api.requirementForm(leadId: _leadId);
+              }),
             );
           }
           final form = snap.data;
@@ -169,8 +178,24 @@ class _Brief extends StatefulWidget {
 }
 
 class _BriefState extends State<_Brief> {
-  late Future<List<Drawing>> _drawings = Api.drawings();
-  late Future<List<BriefActivity>> _activities = Api.requirementFormActivities();
+  final int? _leadId = Api.selectedLeadId.value;
+  final int _session = Api.sessionVersion;
+  final int _generation = Api.projectGeneration;
+  late Future<List<Drawing>> _drawings = Api.drawings(leadId: _leadId);
+  late Future<List<BriefActivity>> _activities = Api.requirementFormActivities(
+    leadId: _leadId,
+  );
+
+  void _ensureScope() {
+    if (_session != Api.sessionVersion ||
+        _generation != Api.projectGeneration) {
+      throw ApiException(
+        'The selected project changed. Reopen its brief to continue.',
+        0,
+      );
+    }
+  }
+
   bool _busy = false;
 
   /// reload() hands this State a fresh form but keeps it alive — refetch the
@@ -179,26 +204,30 @@ class _BriefState extends State<_Brief> {
   void didUpdateWidget(covariant _Brief old) {
     super.didUpdateWidget(old);
     if (!identical(old.form, widget.form)) {
-      _drawings = Api.drawings();
-      _activities = Api.requirementFormActivities();
+      _drawings = Api.drawings(leadId: _leadId);
+      _activities = Api.requirementFormActivities(leadId: _leadId);
     }
   }
 
   RequirementForm get form => widget.form;
 
   Future<void> _approveScope() async {
-    setState(() => _busy = true);
+    if (_busy) return;
+    setState(() { _busy = true; });
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await Api.approveRequirementForm();
+      _ensureScope();
+      await Api.approveRequirementForm(leadId: _leadId);
       if (!mounted) return;
       messenger.showSnackBar(
-          const SnackBar(content: Text('Project scope approved and locked.')));
+        const SnackBar(content: Text('Project scope approved and locked.')),
+      );
       await widget.reload();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
+    } finally {
+      if (mounted) setState(() { _busy = false; });
     }
   }
 
@@ -208,22 +237,33 @@ class _BriefState extends State<_Brief> {
       isScrollControlled: true,
       builder: (_) => const NoteSheet(
         heading: 'Raise a request',
-        prompt: "Tell us what you'd like changed or clarified in your project scope.",
+        prompt:
+            "Tell us what you'd like changed or clarified in your project scope.",
         hint: 'The kitchen scope should include the utility balcony.',
       ),
     );
     if (note == null || note.isEmpty || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await Api.sendMessage('Request on my project scope: $note');
-      messenger.showSnackBar(const SnackBar(content: Text('Sent to your designer.')));
+      _ensureScope();
+      await Api.sendMessage(
+        'Request on my project scope: $note',
+        leadId: _leadId,
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Sent to your designer.')),
+      );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(
-        content: Text(e is ApiException && e.isLocked
-            ? "Your studio hasn't accepted your project yet — you can raise "
-                'requests as soon as they do.'
-            : e.toString()),
-      ));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e is ApiException && e.isLocked
+                ? "Your studio hasn't accepted your project yet — you can raise "
+                      'requests as soon as they do.'
+                : userMessage(e),
+          ),
+        ),
+      );
     }
   }
 
@@ -236,22 +276,30 @@ class _BriefState extends State<_Brief> {
         final value = _fieldValue(form.raw, field.key);
         if (value != null) rows.add((label: field.label, value: value));
       }
-      if (rows.isEmpty) continue;
-      cards.add(SectionCard(
-        title: section.title,
-        child: Column(
-          children: [
-            for (var i = 0; i < rows.length; i++) ...[
-              if (i > 0) const Divider(height: 22),
-              _Row(label: rows[i].label, value: rows[i].value),
-            ],
-          ],
-        ),
-      ));
-      cards.add(const SizedBox(height: 14));
+      if (rows.isNotEmpty) {
+        cards.add(
+          SectionCard(
+            title: section.title,
+            child: Column(
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0) const Divider(height: 22),
+                  _Row(label: rows[i].label, value: rows[i].value),
+                ],
+              ],
+            ),
+          ),
+        );
+        cards.add(const SizedBox(height: 14));
+      }
       // Rooms sit between lifestyle and style, matching the wizard's order.
       if (section.title == 'Household & lifestyle' && form.rooms.isNotEmpty) {
-        cards.add(SectionCard(title: 'Rooms', child: _Rooms(rooms: form.rooms)));
+        cards.add(
+          SectionCard(
+            title: 'Rooms',
+            child: _Rooms(rooms: form.rooms),
+          ),
+        );
         cards.add(const SizedBox(height: 14));
       }
     }
@@ -266,23 +314,47 @@ class _BriefState extends State<_Brief> {
         // LOCKED is frozen, leaving only requests through the message thread.
         if (form.approved || form.locked) ...[
           const SizedBox(height: 14),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: const BoxDecoration(color: goodSoft, borderRadius: pillRadius),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: const BoxDecoration(
+                  color: goodSoft,
+                  borderRadius: pillRadius,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.lock_outline_rounded, size: 14, color: good),
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 14,
+                      color: good,
+                    ),
                     const SizedBox(width: 6),
-                    Text(form.locked ? 'Locked by the studio' : 'Approved — locked',
-                        style: bodyText(12.5, color: good, weight: FontWeight.w600)),
+                    Text(
+                      form.locked
+                          ? 'Locked by the studio'
+                          : 'Approved — locked',
+                      style: bodyText(
+                        12.5,
+                        color: good,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(child: OutlineButton(label: 'Raise a request', onPressed: _raiseRequest)),
+              OutlineButton(
+                label: 'Raise a request',
+                expand: false,
+                onPressed: _raiseRequest,
+              ),
             ],
           ),
         ] else if (form.status == 'SUBMITTED') ...[
@@ -293,7 +365,10 @@ class _BriefState extends State<_Brief> {
             onPressed: _approveScope,
           ),
           const SizedBox(height: 10),
-          OutlineButton(label: 'Raise a request', onPressed: _busy ? null : _raiseRequest),
+          OutlineButton(
+            label: 'Raise a request',
+            onPressed: _busy ? null : _raiseRequest,
+          ),
         ],
         const SizedBox(height: 14),
         _HistoryCard(future: _activities),
@@ -302,7 +377,8 @@ class _BriefState extends State<_Brief> {
           EmptyState(
             icon: Icons.edit_note_rounded,
             title: 'Nothing filled in yet',
-            message: 'Your brief exists but is still empty — fill it in to give your '
+            message:
+                'Your brief exists but is still empty — fill it in to give your '
                 'designer something to work with.',
             action: PrimaryButton(
               label: 'Fill in my brief',
@@ -312,7 +388,16 @@ class _BriefState extends State<_Brief> {
           )
         else
           ...cards,
-        _DrawingsCard(future: _drawings),
+        _DrawingsCard(
+          future: _drawings,
+          onReturn: () {
+            if (mounted) {
+              setState(() {
+                _drawings = Api.drawings(leadId: _leadId);
+              });
+            }
+          },
+        ),
         // Once approved or studio-locked the scope is frozen — no point offering the editor.
         if (!form.approved && !form.locked) ...[
           const SizedBox(height: 14),
@@ -349,7 +434,7 @@ class _ScopeCardState extends State<_ScopeCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => setState(() => _open = !_open),
+            onTap: () => setState(() { _open = !_open; }),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 13),
               child: Row(
@@ -363,11 +448,19 @@ class _ScopeCardState extends State<_ScopeCard> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text('Submitted my requirement',
-                        style: bodyText(13.5, color: ink, weight: FontWeight.w600)),
+                    child: Text(
+                      'Submitted my requirement',
+                      style: bodyText(
+                        13.5,
+                        color: ink,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                   Icon(
-                    _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    _open
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
                     size: 20,
                     color: inkMuted,
                   ),
@@ -401,7 +494,8 @@ class _ScopeCardState extends State<_ScopeCard> {
 /// Every drawing on the project, one tappable row each.
 class _DrawingsCard extends StatelessWidget {
   final Future<List<Drawing>> future;
-  const _DrawingsCard({required this.future});
+  final VoidCallback onReturn;
+  const _DrawingsCard({required this.future, required this.onReturn});
 
   @override
   Widget build(BuildContext context) {
@@ -428,8 +522,14 @@ class _DrawingsCard extends StatelessWidget {
               for (var i = 0; i < drawings.length; i++) ...[
                 if (i > 0) const Divider(height: 1),
                 InkWell(
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => DesignDetailScreen(drawings[i]))),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DesignDetailScreen(drawings[i]),
+                      ),
+                    );
+                    onReturn();
+                  },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Row(
@@ -439,13 +539,21 @@ class _DrawingsCard extends StatelessWidget {
                             drawings[i].title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: bodyText(14, color: ink, weight: FontWeight.w500),
+                            style: bodyText(
+                              14,
+                              color: ink,
+                              weight: FontWeight.w500,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         StatusPill(drawings[i].status),
                         const SizedBox(width: 4),
-                        const Icon(Icons.chevron_right_rounded, size: 18, color: inkFaint),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: inkFaint,
+                        ),
                       ],
                     ),
                   ),
@@ -470,7 +578,8 @@ class _HistoryCard extends StatelessWidget {
       future: future,
       builder: (context, snap) {
         final activities = snap.data ?? const <BriefActivity>[];
-        if (snap.connectionState != ConnectionState.waiting && activities.isEmpty) {
+        if (snap.connectionState != ConnectionState.waiting &&
+            activities.isEmpty) {
           return const SizedBox.shrink();
         }
         return SectionCard(
@@ -532,7 +641,9 @@ class _StatusBadge extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            submitted ? Icons.check_circle_outline_rounded : Icons.pending_outlined,
+            submitted
+                ? Icons.check_circle_outline_rounded
+                : Icons.pending_outlined,
             size: 19,
             color: submitted ? good : warn,
           ),
@@ -542,7 +653,11 @@ class _StatusBadge extends StatelessWidget {
               submitted
                   ? 'Submitted ${formatDate(form.submittedAt)} — your designer has it.'
                   : "Draft — finish it so your designer can start.",
-              style: bodyText(13.5, color: submitted ? good : warn, weight: FontWeight.w600),
+              style: bodyText(
+                13.5,
+                color: submitted ? good : warn,
+                weight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -558,19 +673,21 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: MicroLabel(label),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Text(value, style: bodyText(14, color: ink))),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 120,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: MicroLabel(label),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Text(value, style: bodyText(14, color: ink)),
+      ),
+    ],
+  );
 }
 
 class _Rooms extends StatelessWidget {
@@ -610,7 +727,8 @@ class _RoomBlock extends StatelessWidget {
     ];
     final items = [
       for (final item in room.items)
-        if ((item.item ?? item.category ?? '').isNotEmpty) (item.item ?? item.category)!,
+        if ((item.item ?? item.category ?? '').isNotEmpty)
+          (item.item ?? item.category)!,
     ];
 
     return Column(
@@ -618,7 +736,9 @@ class _RoomBlock extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(prettyValue(room.displayName), style: display(15))),
+            Expanded(
+              child: Text(prettyValue(room.displayName), style: display(15)),
+            ),
             if ((room.floor ?? '').isNotEmpty)
               Text(room.floor!, style: bodyText(12, color: inkFaint)),
           ],
@@ -632,7 +752,10 @@ class _RoomBlock extends StatelessWidget {
                   text: '${detail.label}: ',
                   style: bodyText(13, color: inkFaint, weight: FontWeight.w600),
                 ),
-                TextSpan(text: detail.value, style: bodyText(13, color: ink)),
+                TextSpan(
+                  text: detail.value,
+                  style: bodyText(13, color: ink),
+                ),
               ],
             ),
           ),
@@ -645,9 +768,18 @@ class _RoomBlock extends StatelessWidget {
             children: [
               for (final item in items)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: const BoxDecoration(color: surfaceTint, borderRadius: pillRadius),
-                  child: Text(prettyValue(item), style: bodyText(12, color: terra)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: surfaceTint,
+                    borderRadius: pillRadius,
+                  ),
+                  child: Text(
+                    prettyValue(item),
+                    style: bodyText(12, color: terra),
+                  ),
                 ),
             ],
           ),

@@ -62,3 +62,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Phone Number Hint: lets the user pick their own SIM number at sign-in.
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
+}

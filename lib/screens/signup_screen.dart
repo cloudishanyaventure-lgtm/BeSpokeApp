@@ -1,18 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../main.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/country_picker.dart';
 import '../widgets/widgets.dart';
 import 'login_screen.dart';
-import 'shell.dart';
 
-/// Signing up IS the lead capture (MOBILE_APP.md §3c): the server creates the
-/// customer plus the lead. No token comes back, so there is never an
-/// auto-login — customers sign in with the one-time code we email them.
 class SignupScreen extends StatefulWidget {
-  const SignupScreen({super.key});
+  final String? verifiedIdentifier;
+  final String? verifiedCode;
+  final bool phoneVerified;
 
+  /// Country of a phone-verified [verifiedIdentifier] (a national number).
+  final Country? phoneCountry;
+  const SignupScreen({
+    super.key,
+    this.verifiedIdentifier,
+    this.verifiedCode,
+    this.phoneVerified = true,
+    this.phoneCountry,
+  });
   @override
   State<SignupScreen> createState() => _SignupScreenState();
 }
@@ -21,41 +31,50 @@ class _SignupScreenState extends State<SignupScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _phone = TextEditingController();
-  final _code = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  Country _country = countries.first;
   String? _city;
   String? _propertyType;
   bool _busy = false;
-  bool _done = false;
   String? _error;
-  bool _verifying = false;
-  String? _verifyError;
+
+  /// 400 `fieldErrors` (e.g. email already registered), shown under each input until edited.
+  Map<String, String> _serverErrors = const {};
+
+  String? _check(String field, String? local) => _serverErrors[field] ?? local;
+
+  void _edited(String field) {
+    if (!_serverErrors.containsKey(field)) return;
+    _serverErrors = {..._serverErrors}..remove(field);
+    _form.currentState?.validate();
+  }
+
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.verifiedIdentifier ?? '';
+    if (widget.phoneVerified) {
+      _country = widget.phoneCountry ?? countries.first;
+      _phone.text = id;
+    } else {
+      _email.text = id;
+    }
+  }
 
   @override
   void dispose() {
     _name.dispose();
     _email.dispose();
     _phone.dispose();
-    _code.dispose();
     super.dispose();
   }
 
-  String? _validate() {
-    if (_name.text.trim().isEmpty) return 'Tell us your name.';
-    final email = _email.text.trim();
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-      return 'Enter a valid email address.';
-    }
-    if (_phone.text.trim().length < 7) return 'Enter a phone number we can reach you on.';
-    if (_city == null) return 'Pick your city.';
-    return null;
-  }
-
   Future<void> _submit() async {
-    final problem = _validate();
-    if (problem != null) {
-      setState(() => _error = problem);
-      return;
-    }
+    if (_busy) return;
+    _serverErrors = const {};
+    if (!(_form.currentState?.validate() ?? false)) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
       _error = null;
@@ -64,279 +83,230 @@ class _SignupScreenState extends State<SignupScreen> {
       await Api.register(
         name: _name.text.trim(),
         email: _email.text.trim(),
-        phone: _phone.text.trim(),
+        phone: _country.registerPhone(_phone.text.trim()),
         city: _city!,
-        propertyType: _propertyType,
+        propertyType: _propertyType!,
+        code: widget.phoneVerified ? null : widget.verifiedCode,
+        phoneCode: widget.phoneVerified ? widget.verifiedCode : null,
       );
-      try {
-        await Api.otpRequest(_email.text.trim());
-      } catch (_) {
-        // The "Resend code" link on the success screen covers a failed send.
+      if (!mounted) {
+        return;
       }
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const SessionGate()),
+        (_) => false,
+      );
+    } on ApiException catch (e) {
       if (!mounted) return;
+      // The verified code ran out while the form was open: verify again.
+      if (e.status == 400 &&
+          e.fieldErrors.isEmpty &&
+          e.message.toLowerCase().contains('code')) {
+        Navigator.of(context).pop(true);
+        return;
+      }
       setState(() {
-        _done = true;
         _busy = false;
+        _error = e.message;
+        _serverErrors = e.fieldErrors;
       });
+      if (e.fieldErrors.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _form.currentState?.validate(),
+        );
+      }
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _busy = false;
-      });
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = userMessage(e);
+        });
+      }
     }
   }
-
-  Future<void> _resendCode() async {
-    setState(() => _verifyError = null);
-    try {
-      await Api.otpRequest(_email.text.trim());
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _verifyError = e.toString());
-    }
-  }
-
-  Future<void> _verify() async {
-    if (_code.text.trim().isEmpty) {
-      setState(() => _verifyError = 'Enter the code we emailed you.');
-      return;
-    }
-    setState(() {
-      _verifying = true;
-      _verifyError = null;
-    });
-    try {
-      await Api.otpVerify(_email.text.trim(), _code.text.trim());
-      if (!mounted) return;
-      Navigator.of(context)
-          .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const Shell()), (_) => false);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _verifyError = e.toString();
-        _verifying = false;
-      });
-    }
-  }
-
-  void _toSignIn() => Navigator.of(context)
-      .pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
 
   @override
   Widget build(BuildContext context) {
+    if (widget.verifiedIdentifier == null || widget.verifiedCode == null) {
+      return const LoginScreen();
+    }
     return Scaffold(
-      appBar: AppBar(backgroundColor: bg, elevation: 0, scrolledUnderElevation: 0),
-      body: SafeArea(child: _done ? _success() : _form()),
-    );
-  }
-
-  Widget _success() => Center(
+      appBar: AppBar(title: const Text('Your details')),
+      body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            children: [
-              Container(
-                height: 62,
-                width: 62,
-                decoration: const BoxDecoration(color: goodSoft, shape: BoxShape.circle),
-                child: const Icon(Icons.mark_email_read_outlined, color: good, size: 26),
-              ),
-              const SizedBox(height: 22),
-              Text("You're all set", textAlign: TextAlign.center, style: display(30)),
-              const SizedBox(height: 12),
-              Text(
-                "Sign in with the one-time code we email to ${_email.text.trim()}, and your "
-                'room-by-room brief is waiting.',
-                textAlign: TextAlign.center,
-                style: bodyText(15),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'BeSpoke is matching your request to the right designer now.',
-                textAlign: TextAlign.center,
-                style: bodyText(13, color: inkFaint),
-              ),
-              const SizedBox(height: 26),
-              LabeledField(
-                'Sign-in code',
-                child: TextField(
-                  controller: _code,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  autofocus: true,
-                  textAlign: TextAlign.center,
-                  onSubmitted: (_) => _verifying ? null : _verify(),
-                  decoration: const InputDecoration(
-                    hintText: 'The 6-digit code we emailed you',
-                    counterText: '',
-                  ),
+          padding: const EdgeInsets.all(20),
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Let’s make it yours', style: display(30)),
+                const SizedBox(height: 12),
+                Text(
+                  'Complete your profile so we can start your design journey.',
+                  style: bodyText(15),
                 ),
-              ),
-              if (_verifyError != null) ...[
-                const SizedBox(height: 10),
-                Text(_verifyError!, style: bodyText(13, color: bad)),
-              ],
-              const SizedBox(height: 16),
-              PrimaryButton(label: 'Verify & continue', busy: _verifying, onPressed: _verify),
-              const SizedBox(height: 12),
-              GestureDetector(
-                onTap: _resendCode,
-                child: Text('Resend code',
-                    style: bodyText(13, color: terra, weight: FontWeight.w600)),
-              ),
-              const SizedBox(height: 18),
-              GestureDetector(
-                onTap: _toSignIn,
-                child: Text('Trouble with the code? Sign in from here',
-                    style: bodyText(12, color: inkFaint)),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _form() => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Tell us about your home', style: display(32, height: 1.12)),
-            const SizedBox(height: 10),
-            Text('Two minutes now, and a designer picks it up from there.',
-                style: bodyText(15)),
-            const SizedBox(height: 24),
-            SectionCard(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LabeledField(
-                    'Full name',
-                    child: TextField(
-                      controller: _name,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(hintText: 'Ananya Sharma'),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  LabeledField(
-                    'Email address',
-                    child: TextField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      autocorrect: false,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(hintText: 'you@example.com'),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  LabeledField(
-                    'Phone',
-                    child: TextField(
-                      controller: _phone,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(hintText: '+91 98765 43210'),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  LabeledField(
-                    'City',
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _city,
-                      isExpanded: true,
-                      hint: Text('Select your city', style: bodyText(15, color: inkFaint)),
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: inkFaint),
-                      dropdownColor: surface,
-                      borderRadius: BorderRadius.circular(12),
-                      style: bodyText(15, color: ink),
-                      items: [
-                        for (final city in cities)
-                          DropdownMenuItem(value: city, child: Text(city)),
-                      ],
-                      onChanged: (v) => setState(() => _city = v),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const MicroLabel('Property type'),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                const SizedBox(height: 24),
+                SectionCard(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
                     children: [
-                      for (final entry in propertyTypes.entries)
-                        _TypeChip(
-                          label: entry.value,
-                          selected: _propertyType == entry.key,
-                          onTap: () => setState(() =>
-                              _propertyType = _propertyType == entry.key ? null : entry.key),
+                      LabeledField(
+                        'Full name',
+                        child: TextFormField(
+                          controller: _name,
+                          enabled: !_busy,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.name],
+                          maxLength: 80,
+                          onChanged: (_) => _edited('name'),
+                          validator: (v) => _check(
+                            'name',
+                            (v?.trim().length ?? 0) < 2
+                                ? 'Enter your name.'
+                                : null,
+                          ),
                         ),
+                      ),
+                      const SizedBox(height: 16),
+                      LabeledField(
+                        'Email address',
+                        child: TextFormField(
+                          controller: _email,
+                          readOnly: !widget.phoneVerified,
+                          enabled: !_busy,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
+                          autofillHints: const [AutofillHints.email],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                          ],
+                          onChanged: (_) => _edited('email'),
+                          validator: (v) => _check(
+                            'email',
+                            RegExp(
+                                  r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                ).hasMatch(v?.trim() ?? '')
+                                ? null
+                                : 'Enter a valid email address.',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      LabeledField(
+                        'Phone number',
+                        child: TextFormField(
+                          controller: _phone,
+                          readOnly: widget.phoneVerified,
+                          enabled: !_busy,
+                          keyboardType: TextInputType.phone,
+                          autofillHints: const [AutofillHints.telephoneNumberNational],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(_country.max),
+                          ],
+                          decoration: InputDecoration(
+                            prefixIcon: CountryCodeButton(
+                              country: _country,
+                              onChanged: widget.phoneVerified || _busy
+                                  ? null
+                                  : (c) => setState(() {
+                                      _country = c;
+                                      _edited('phone');
+                                    }),
+                            ),
+                          ),
+                          onChanged: (_) => _edited('phone'),
+                          validator: (v) => _check(
+                            'phone',
+                            widget.phoneVerified || _country.valid(v?.trim() ?? '')
+                                ? null
+                                : 'Enter a valid ${_country.lengthHint} mobile number.',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      LabeledField(
+                        'City',
+                        child: DropdownButtonFormField<String>(
+                          icon: const Icon(
+                            Icons.expand_more_rounded,
+                            color: inkMuted,
+                          ),
+                          isExpanded: true,
+                          initialValue: _city,
+                          hint: const Text('Choose your city'),
+                          items: [
+                            for (final c in cities)
+                              DropdownMenuItem(value: c, child: Text(c)),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (v) => setState(() {
+                                  _city = v;
+                                  _serverErrors = {..._serverErrors}
+                                    ..remove('city');
+                                }),
+                          validator: (v) => _check(
+                            'city',
+                            v == null ? 'Choose your city.' : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      LabeledField(
+                        'Property type',
+                        child: DropdownButtonFormField<String>(
+                          icon: const Icon(
+                            Icons.expand_more_rounded,
+                            color: inkMuted,
+                          ),
+                          isExpanded: true,
+                          initialValue: _propertyType,
+                          hint: const Text('Choose your property type'),
+                          items: [
+                            for (final e in propertyTypes.entries)
+                              DropdownMenuItem(
+                                value: e.key,
+                                child: Text(e.value),
+                              ),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (v) => setState(() {
+                                  _propertyType = v;
+                                  _serverErrors = {..._serverErrors}
+                                    ..remove('propertyType');
+                                }),
+                          validator: (v) => _check(
+                            'propertyType',
+                            v == null ? 'Choose your property type.' : null,
+                          ),
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 16),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(_error!, style: bodyText(13, color: bad)),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      PrimaryButton(
+                        label: 'Create my account',
+                        busy: _busy,
+                        onPressed: _submit,
+                      ),
                     ],
                   ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 18),
-                    Text(_error!, style: bodyText(13, color: bad)),
-                  ],
-                  const SizedBox(height: 22),
-                  PrimaryButton(
-                    label: 'Create my account',
-                    busy: _busy,
-                    onPressed: _submit,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'No password to pick — we email you a one-time code each time you '
-                    'sign in. A designer reviews your request before anyone calls.',
-                    style: bodyText(12, color: inkFaint),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            Center(
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('Already with us? ', style: bodyText(14)),
-                  GestureDetector(
-                    onTap: _toSignIn,
-                    child: Text('Sign in',
-                        style: bodyText(14, color: terra, weight: FontWeight.w600)),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
-class _TypeChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _TypeChip({required this.label, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: selected ? terra : surface,
-        borderRadius: pillRadius,
-        child: InkWell(
-          borderRadius: pillRadius,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: pillRadius,
-              border: Border.all(color: selected ? terra : line),
-            ),
-            child: Text(
-              label,
-              style: bodyText(13,
-                  color: selected ? Colors.white : ink, weight: FontWeight.w500),
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }

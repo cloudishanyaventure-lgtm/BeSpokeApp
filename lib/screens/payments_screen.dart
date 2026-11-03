@@ -64,7 +64,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
             return _scroll([
               SizedBox(
                 height: 320,
-                child: ErrorView('${snap.error}', onRetry: _reload),
+                child: ErrorView(userMessage(snap.error), onRetry: _reload),
               ),
             ]);
           }
@@ -98,7 +98,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 Expanded(child: _Tile('Paid', paid, color: good)),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _Tile('Balance', balance, color: balance > 0 ? terra : ink),
+                  child: _Tile('Balance', balance, color: balance.round() > 0 ? terra : ink),
                 ),
               ],
             ),
@@ -203,16 +203,23 @@ class _InvoiceCardState extends State<_InvoiceCard> {
               value: inv.progress,
               minHeight: 7,
               backgroundColor: line,
-              color: inv.balance <= 0 ? good : (inv.overdue ? bad : terra),
+              color: inv.balance.round() <= 0 ? good : (inv.overdue ? bad : terra),
             ),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
               MoneyText(inv.paid, size: 14),
-              Text(' / ${formatMoney(inv.total)}', style: bodyText(13, color: inkFaint)),
-              const Spacer(),
-              if (inv.balance > 0)
+              Expanded(
+                child: Text(
+                  ' / ${formatMoney(inv.total)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: bodyText(13, color: inkFaint),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (inv.balance.round() > 0)
                 Text(
                   '${formatMoney(inv.balance)} due',
                   style: bodyText(12.5, color: dueColor, weight: FontWeight.w600),
@@ -240,7 +247,7 @@ class _InvoiceCardState extends State<_InvoiceCard> {
             const SizedBox(height: 14),
             const Divider(height: 1),
             InkWell(
-              onTap: () => setState(() => _open = !_open),
+              onTap: () => setState(() { _open = !_open; }),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 child: Row(

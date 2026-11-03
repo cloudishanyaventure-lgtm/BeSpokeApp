@@ -58,6 +58,23 @@ field and no auto-login: the app ends on "check your email".
 In development the backend prints every email to its console behind a `[MAIL]` prefix, so
 that is where the password appears.
 
+## SMS code auto-read (Android)
+
+Same as Univest: `sms_autofill` (Android SMS Retriever). The login screen starts
+listening right before `/api/auth/otp/phone/start` and on resend; a read code
+fills the field and verifies. No SMS permission — Android only hands over an SMS
+that **ends with the app's 11-character hash**, which depends on the signing key:
+
+| Build | Hash |
+|---|---|
+| Release / upload key (sideloaded test APKs) | `St+qeq1Ofx7` |
+| Debug key (this machine) | `fxVyK/+sCzp` |
+| Play Store (Play App Signing key) | compute from Play Console → App integrity → app signing certificate |
+
+Example SMS: `482913 is your BeSpoke sign-in code. Valid for 10 minutes. St+qeq1Ofx7`
+(≤140 bytes, one 6-digit number). iOS fills the code from Messages via the
+field's `oneTimeCode` hint, no hash needed.
+
 ## Deliberately not built
 
 | Seen in the designs | Why not |

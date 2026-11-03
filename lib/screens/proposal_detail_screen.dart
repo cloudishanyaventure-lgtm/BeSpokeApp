@@ -21,10 +21,10 @@ const _approvalNote =
 /// Quote pill wording — shared with the list. `APPROVED` stays "Approved"
 /// here; the drawing-flavoured `statusLabel` reads it as awaiting the customer.
 String quoteStatusLabel(String status) => switch (status.toUpperCase()) {
-      'SENT' => 'Awaiting review',
-      'APPROVED' => 'Approved',
-      _ => statusLabel(status),
-    };
+  'SENT' => 'Awaiting review',
+  'APPROVED' => 'Approved',
+  _ => statusLabel(status),
+};
 
 /// "Version 2 · sent 12 Mar 2026" — shared with the list.
 String quoteMeta(Quote quote) {
@@ -59,14 +59,31 @@ class ProposalDetailScreen extends StatefulWidget {
 }
 
 class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
+  final int? _leadId = Api.selectedLeadId.value;
+  final int _session = Api.sessionVersion;
+  final int _generation = Api.projectGeneration;
+
+  void _ensureScope() {
+    if (_leadId != Api.selectedLeadId.value ||
+        _session != Api.sessionVersion ||
+        _generation != Api.projectGeneration) {
+      throw ApiException(
+        'Your project changed. Reopen this document to continue.',
+        0,
+      );
+    }
+  }
+
   late Quote _quote = widget.quote;
   bool _busy = false;
 
   Future<void> _decide(String decision, [String? comment]) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    setState(() => _busy = true);
+    if (_busy) return;
     try {
+      _ensureScope();
+      setState(() { _busy = true; });
       final updated = await Api.decideQuote(_quote.id, decision, comment);
       if (!mounted) return;
       setState(() {
@@ -74,15 +91,19 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
         _busy = false;
       });
       navigator.pop(true);
-      messenger.showSnackBar(SnackBar(
-        content: Text(decision == 'APPROVED'
-            ? 'Proposal approved — your designer has been notified.'
-            : 'Change request sent to your designer.'),
-      ));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            decision == 'APPROVED'
+                ? 'Proposal approved — your designer has been notified.'
+                : 'Change request sent to your designer.',
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
+      setState(() { _busy = false; });
+      messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
     }
   }
 
@@ -91,7 +112,9 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
+        ),
         child: const _ChangesSheet(),
       ),
     );
@@ -111,7 +134,10 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text('Cancel', style: bodyText(15, color: inkMuted, weight: FontWeight.w600)),
+            child: Text(
+              'Cancel',
+              style: bodyText(15, color: inkMuted, weight: FontWeight.w600),
+            ),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -145,16 +171,24 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
           ),
           if (_quote.validUntil != null) ...[
             const SizedBox(height: 6),
-            Text('Valid until ${formatDate(_quote.validUntil)}',
-                style: bodyText(12.5, color: inkFaint)),
+            Text(
+              'Valid until ${formatDate(_quote.validUntil)}',
+              style: bodyText(12.5, color: inkFaint),
+            ),
           ],
           const SizedBox(height: 22),
           if (groups.isEmpty)
             SectionCard(
-              child: Text('No line items on this proposal yet.', style: bodyText(14)),
+              child: Text(
+                'No line items on this proposal yet.',
+                style: bodyText(14),
+              ),
             ),
           for (final entry in groups.entries) ...[
-            _ItemGroup(label: _categoryLabels[entry.key] ?? statusLabel(entry.key), items: entry.value),
+            _ItemGroup(
+              label: _categoryLabels[entry.key] ?? statusLabel(entry.key),
+              items: entry.value,
+            ),
             const SizedBox(height: 12),
           ],
           const SizedBox(height: 8),
@@ -171,8 +205,14 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: Text('Grand total',
-                          style: bodyText(14, color: ink, weight: FontWeight.w600)),
+                      child: Text(
+                        'Grand total',
+                        style: bodyText(
+                          14,
+                          color: ink,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                     MoneyText(_quote.total, size: 26),
                   ],
@@ -186,42 +226,44 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 1),
-                child: Icon(Icons.info_outline_rounded, size: 16, color: inkFaint),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: inkFaint,
+                ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: Text(_approvalNote, style: bodyText(12.5, color: inkFaint))),
+              Expanded(
+                child: Text(
+                  _approvalNote,
+                  style: bodyText(12.5, color: inkFaint),
+                ),
+              ),
             ],
           ),
-          if (!sent) ...[
-            const SizedBox(height: 20),
-            _DecisionCard(_quote),
-          ],
+          if (!sent) ...[const SizedBox(height: 20), _DecisionCard(_quote)],
         ],
       ),
       bottomNavigationBar: sent
           ? Container(
-              decoration: const BoxDecoration(color: surface, border: Border(top: hairline)),
+              decoration: const BoxDecoration(
+                color: surface,
+                border: Border(top: hairline),
+              ),
               child: SafeArea(
                 top: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlineButton(
-                          label: 'Request changes',
-                          onPressed: _busy ? null : _requestChanges,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: PrimaryButton(
-                          label: 'Approve proposal',
-                          busy: _busy,
-                          onPressed: _approve,
-                        ),
-                      ),
-                    ],
+                  child: DecisionButtons(
+                    secondary: OutlineButton(
+                      label: 'Request changes',
+                      onPressed: _busy ? null : _requestChanges,
+                    ),
+                    primary: PrimaryButton(
+                      label: 'Approve proposal',
+                      busy: _busy,
+                      onPressed: _approve,
+                    ),
                   ),
                 ),
               ),
@@ -238,45 +280,45 @@ class _ItemGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SectionCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            MicroLabel(label),
-            const SizedBox(height: 14),
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) ...[
-                const SizedBox(height: 12),
-                const Divider(height: 1),
-                const SizedBox(height: 12),
-              ],
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          items[i].description,
-                          style: bodyText(14, color: ink, weight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_qty(items[i].qty)} × ${formatMoney(items[i].rate)} · '
-                          'GST ${items[i].gstPct}%',
-                          style: bodyText(12, color: inkFaint),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  MoneyText(items[i].lineTotal, size: 14.5),
-                ],
-              ),
-            ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MicroLabel(label),
+        const SizedBox(height: 14),
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
           ],
-        ),
-      );
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      items[i].description,
+                      style: bodyText(14, color: ink, weight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${_qty(items[i].qty)} × ${formatMoney(items[i].rate)} · '
+                      'GST ${items[i].gstPct}%',
+                      style: bodyText(12, color: inkFaint),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              MoneyText(items[i].lineTotal, size: 14.5),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 class _TotalRow extends StatelessWidget {
@@ -286,11 +328,14 @@ class _TotalRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        children: [
-          Expanded(child: Text(label, style: bodyText(13.5))),
-          Text(formatMoney(amount), style: bodyText(14, color: ink, weight: FontWeight.w600)),
-        ],
-      );
+    children: [
+      Expanded(child: Text(label, style: bodyText(13.5))),
+      Text(
+        formatMoney(amount),
+        style: bodyText(14, color: ink, weight: FontWeight.w600),
+      ),
+    ],
+  );
 }
 
 class _DecisionCard extends StatelessWidget {
@@ -300,10 +345,18 @@ class _DecisionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = quote.status.toUpperCase();
-    final on = quote.decidedAt == null ? '' : ' on ${formatDate(quote.decidedAt)}';
+    final on = quote.decidedAt == null
+        ? ''
+        : ' on ${formatDate(quote.decidedAt)}';
     final (icon, headline) = switch (status) {
-      'APPROVED' => (Icons.check_circle_rounded, 'You approved this proposal$on.'),
-      'CHANGES_REQUESTED' => (Icons.edit_note_rounded, 'You requested changes$on.'),
+      'APPROVED' => (
+        Icons.check_circle_rounded,
+        'You approved this proposal$on.',
+      ),
+      'CHANGES_REQUESTED' => (
+        Icons.edit_note_rounded,
+        'You requested changes$on.',
+      ),
       _ => (Icons.drafts_outlined, 'This proposal has not been sent yet.'),
     };
     final comment = quote.customerComment;
@@ -317,8 +370,10 @@ class _DecisionCard extends StatelessWidget {
               Icon(icon, size: 18, color: statusColor(status)),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(headline,
-                    style: bodyText(14, color: ink, weight: FontWeight.w600)),
+                child: Text(
+                  headline,
+                  style: bodyText(14, color: ink, weight: FontWeight.w600),
+                ),
               ),
             ],
           ),
@@ -350,41 +405,41 @@ class _ChangesSheetState extends State<_ChangesSheet> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Request changes', style: display(21)),
-              const SizedBox(height: 8),
-              Text(
-                'Tell your designer what needs to move — scope, quantities or pricing.',
-                style: bodyText(13.5),
-              ),
-              const SizedBox(height: 18),
-              LabeledField(
-                'Your note',
-                child: TextField(
-                  controller: _note,
-                  autofocus: true,
-                  maxLines: 4,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. Can we drop the false ceiling in the study?',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              PrimaryButton(
-                label: 'Send request',
-                onPressed: _note.text.trim().isEmpty
-                    ? null
-                    : () => Navigator.of(context).pop(_note.text.trim()),
-              ),
-            ],
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Request changes', style: display(21)),
+          const SizedBox(height: 8),
+          Text(
+            'Tell your designer what needs to move — scope, quantities or pricing.',
+            style: bodyText(13.5),
           ),
-        ),
-      );
+          const SizedBox(height: 18),
+          LabeledField(
+            'Your note',
+            child: TextField(
+              controller: _note,
+              autofocus: true,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'e.g. Can we drop the false ceiling in the study?',
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          PrimaryButton(
+            label: 'Send request',
+            onPressed: _note.text.trim().isEmpty
+                ? null
+                : () => Navigator.of(context).pop(_note.text.trim()),
+          ),
+        ],
+      ),
+    ),
+  );
 }

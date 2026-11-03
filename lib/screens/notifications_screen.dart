@@ -9,7 +9,7 @@ import 'designs_screen.dart';
 import 'documents_screen.dart';
 import 'payments_screen.dart';
 import 'proposals_screen.dart';
-import 'projects_screen.dart';
+import 'workspace_screen.dart';
 import 'orders_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -46,7 +46,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (!mounted) return;
+      if (items != null) {
+        // The list is already on screen; just say the refresh failed.
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(userMessage(e))));
+      } else {
+        setState(() { error = userMessage(e); });
+      }
     }
   }
 
@@ -54,9 +62,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await widget.readNotification(item.id);
+      // Best-effort: a failed mark-read must not block opening the update.
+      final read = widget.readNotification(item.id).catchError((Object _) {});
+      final link = Uri.tryParse(item.link);
+      final local =
+          link != null &&
+          (!link.hasAuthority || link.host == Uri.parse(apiBase).host);
+      final accountWide = local && link.path == '/my/orders';
+      final leadId = local
+          ? int.tryParse(link.queryParameters['leadId'] ?? '')
+          : null;
+      final project = Api.contexts.value
+          .where((p) => p.leadId == leadId)
+          .firstOrNull;
+      // A resource ID or the currently selected lead does not identify this update's project.
+      final canRoute = accountWide || project != null;
+      if (project != null) await Api.selectProject(project);
       if (!mounted) return;
-      final page = switch (Uri.tryParse(item.link)?.path) {
+      final page = switch (canRoute ? link?.path : null) {
         '/my' || '/my/journey' => const ProjectsScreen(),
         '/my/designs' || '/my/drawings' => const DesignsScreen(),
         '/my/payments' => const PaymentsScreen(),
@@ -98,11 +121,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
         );
       }
+      await read;
       if (mounted) await load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(userMessage(e))));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -124,8 +149,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     await widget.readAll();
                     await load();
                   } catch (e) {
-                    messenger
-                        .showSnackBar(SnackBar(content: Text(e.toString())));
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(userMessage(e))),
+                    );
                   } finally {
                     if (mounted) setState(() => busy = false);
                   }

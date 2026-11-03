@@ -15,6 +15,10 @@ class OptionItem {
     : value = (j['value'] ?? '') as String,
       label = (j['label'] ?? '') as String,
       note = j['note'] as String?;
+
+  /// Offline fallback entry: value doubles as label.
+  const OptionItem.of(this.value) : label = value, note = null;
+  const OptionItem.labelled(this.value, this.label) : note = null;
 }
 
 /// Every dropdown/chip list, keyed by platform_options list key. Filled by
@@ -61,6 +65,16 @@ const _fallbackPropertyTypes = {
   'COMMERCIAL': 'Commercial space',
 };
 
+/// Server project names embed the raw property enum ("Riya · APARTMENT");
+/// swap those tokens for their labels.
+String projectLabel(String name) => name.replaceAllMapped(
+  RegExp(r'\b[A-Z][A-Z_]+\b'),
+  (m) => propertyTypes[m[0]] ?? m[0]!,
+);
+
+/// Trimmed non-empty string, else null (absent, null or blank keys).
+String? _text(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+
 Map<String, String> get propertyTypes {
   final options = _options('PROPERTY_TYPE');
   if (options == null) return _fallbackPropertyTypes;
@@ -88,16 +102,20 @@ class User {
   final String? city;
   final String? title;
   final String? companyName;
+  final String? avatarUrl;
+  final String? bespokeClientId;
 
   User.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
-      name = (j['name'] ?? '') as String,
+      name = projectLabel((j['name'] ?? '') as String),
       email = (j['email'] ?? '') as String,
       phone = j['phone'] as String?,
       role = (j['role'] ?? '') as String,
       city = j['city'] as String?,
       title = j['title'] as String?,
-      companyName = j['companyName'] as String?;
+      companyName = j['companyName'] as String?,
+      avatarUrl = j['avatarUrl'] as String?,
+      bespokeClientId = j['bespokeClientId']?.toString();
 
   String get firstName => name.trim().split(' ').first;
 }
@@ -126,6 +144,8 @@ class AppNotification {
 class Journey {
   final LeadJourney? lead;
   final DesignerCard? designer;
+  final DesignerCard? siteManager;
+  final StudioReview? myReview;
   final ProjectSummary? project;
   final bool hasForm;
   final String? formStatus;
@@ -146,6 +166,12 @@ class Journey {
           : null,
       designer = j['designer'] is Map
           ? DesignerCard.fromJson(j['designer'] as Map<String, dynamic>)
+          : null,
+      siteManager = j['siteManager'] is Map
+          ? DesignerCard.fromJson(Map<String, dynamic>.from(j['siteManager']))
+          : null,
+      myReview = j['myReview'] is Map
+          ? StudioReview.fromJson(Map<String, dynamic>.from(j['myReview']))
           : null,
       project = j['project'] is Map
           ? ProjectSummary.fromJson(j['project'] as Map<String, dynamic>)
@@ -205,20 +231,44 @@ class DesignerCard {
   final String name;
   final String? title;
   final String? phone;
+  final String? registrationNo;
+  final String? avatarUrl;
   DesignerCard.fromJson(Map<String, dynamic> j)
     : name = (j['name'] ?? '') as String,
       title = j['title'] as String?,
-      phone = j['phone'] as String?;
+      phone = j['phone'] as String?,
+      registrationNo = j['registrationNo'] as String?,
+      avatarUrl = j['avatarUrl'] as String?;
 }
 
 class CompanyCard {
   final String name;
   final String? logoUrl;
   final String? city;
+  final String? phone;
+  final String? email;
+  final double? rating;
+  final int ratingCount;
+
+  /// Absent when the studio's About is empty.
+  final String? tagline;
+
+  /// Public studio page: `/api/public/studios/{slug}`.
+  final String? slug;
+
+  /// "COA registered · IIID member"; null when the studio hasn't filled it.
+  final String? accreditation;
   CompanyCard.fromJson(Map<String, dynamic> j)
     : name = (j['name'] ?? '') as String,
+      tagline = j['tagline'] as String?,
+      accreditation = _text(j['accreditation']),
+      slug = (j['slug'] as String?)?.trim().isEmpty ?? true ? null : j['slug'] as String,
       logoUrl = j['logoUrl'] as String?,
-      city = j['city'] as String?;
+      city = j['city'] as String?,
+      phone = j['phone'] as String?,
+      email = j['email'] as String?,
+      rating = j['rating'] is num ? _num(j['rating']) : null,
+      ratingCount = _int(j['ratingCount']);
 }
 
 class DrawingCounts {
@@ -242,22 +292,26 @@ class ProjectSummary {
   final DateTime? startDate;
   final DateTime? targetDate;
   final int completionPct;
+  final List<Map<String, dynamic>> milestones;
 
   ProjectSummary.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
-      name = (j['name'] ?? '') as String,
+      name = projectLabel((j['name'] ?? '') as String),
       stage = j['stage'] as String?,
       health = j['health'] as String?,
       designerName = j['designerName'] as String?,
       startDate = _dt(j['startDate']),
       targetDate = _dt(j['targetDate']),
-      completionPct = _int(j['completionPct']);
+      completionPct = _int(j['completionPct']),
+      milestones = _list(j['milestones'], (m) => m);
 }
 
 // ---- drawings -------------------------------------------------------------
 
 class Drawing {
   final int id;
+  final int? leadId;
+  final String? section;
   final int revisionNumber;
   final int? previousRevisionId;
   final DateTime? supersededAt;
@@ -281,8 +335,14 @@ class Drawing {
 
   Drawing.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
-      revisionNumber = j['revisionNumber'] == null ? 1 : _int(j['revisionNumber']),
-      previousRevisionId = j['previousRevisionId'] == null ? null : _int(j['previousRevisionId']),
+      leadId = j['leadId'] is num ? _int(j['leadId']) : null,
+      section = j['section'] as String?,
+      revisionNumber = j['revisionNumber'] == null
+          ? 1
+          : _int(j['revisionNumber']),
+      previousRevisionId = j['previousRevisionId'] == null
+          ? null
+          : _int(j['previousRevisionId']),
       supersededAt = _dt(j['supersededAt']),
       title = (j['title'] ?? '') as String,
       floorLabel = j['floorLabel'] as String?,
@@ -326,11 +386,13 @@ class ProjectDocument {
 
   ProjectDocument.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
-      name = (j['name'] ?? '') as String,
+      name = projectLabel((j['name'] ?? '') as String),
       type = (j['type'] ?? '') as String,
       contentType = (j['contentType'] ?? '') as String,
       status = (j['status'] ?? '') as String,
-      revisionNumber = j['revisionNumber'] == null ? 1 : _int(j['revisionNumber']),
+      revisionNumber = j['revisionNumber'] == null
+          ? 1
+          : _int(j['revisionNumber']),
       supersededAt = _dt(j['supersededAt']),
       uploadedByName = j['uploadedByName'] as String?,
       createdAt = _dt(j['createdAt']),
@@ -387,6 +449,8 @@ class Quote {
 class QuoteItem {
   final int id;
   final String category;
+  final String? section;
+  final bool heading;
   final String description;
   final double qty;
   final double rate;
@@ -396,6 +460,8 @@ class QuoteItem {
   QuoteItem.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
       category = (j['category'] ?? '') as String,
+      section = j['section'] as String?,
+      heading = j['heading'] == true,
       description = (j['description'] ?? '') as String,
       qty = _num(j['qty']),
       rate = _num(j['rate']),
@@ -464,6 +530,7 @@ class Payment {
 
 class Message {
   final int id;
+  final int? drawingId;
   final int senderId;
   final String senderName;
   final String senderRole;
@@ -473,6 +540,7 @@ class Message {
 
   Message.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
+      drawingId = j['drawingId'] is num ? _int(j['drawingId']) : null,
       senderId = _int(j['senderId']),
       senderName = (j['senderName'] ?? '') as String,
       senderRole = (j['senderRole'] ?? '') as String,
@@ -618,21 +686,85 @@ class Product {
   final String category;
   final String? roomType;
   final double price;
+  final String? shopCategory;
+  final String? shopSubCategory;
+  final double? mrp;
+  final String? material;
   final String? imageUrl;
   final Vendor? vendor;
 
+  /// The maker (catalogue items); show it instead of [vendor] when present.
+  final String? brand;
+
+  /// The brand's own product page — reference items only.
+  final String? sourceUrl;
+
+  /// False for reference items: no cart, link out to [sourceUrl] instead.
+  final bool orderable;
+
+  String get maker => brand ?? vendor?.name ?? 'BeSpoke atelier';
+
+  /// Whole-percent discount when [mrp] beats [price], else null.
+  int? get discountPercent {
+    final m = mrp;
+    if (m == null || m <= price || m <= 0) return null;
+    final pct = ((1 - price / m) * 100).round();
+    return pct > 0 ? pct : null;
+  }
+
   Product.fromJson(Map<String, dynamic> j)
-    : spatial = j['spatial'] is Map ? Map<String, dynamic>.from(j['spatial']) : null,
+    : spatial = j['spatial'] is Map
+          ? Map<String, dynamic>.from(j['spatial'])
+          : null,
       id = _int(j['id']),
-      name = (j['name'] ?? '') as String,
+      name = projectLabel((j['name'] ?? '') as String),
       description = j['description'] as String?,
       category = (j['category'] ?? '') as String,
       roomType = j['roomType'] as String?,
       price = _num(j['price']),
+      shopCategory = j['shopCategory'] as String?,
+      shopSubCategory = j['shopSubCategory'] as String?,
+      mrp = j['mrp'] is num ? _num(j['mrp']) : null,
+      material = j['material'] as String?,
       imageUrl = j['imageUrl'] as String?,
       vendor = j['vendor'] is Map
           ? Vendor.fromJson(j['vendor'] as Map<String, dynamic>)
-          : null;
+          : null,
+      brand = j['brand'] as String?,
+      sourceUrl = j['sourceUrl'] as String?,
+      orderable = j['orderable'] != false;
+}
+
+/// One page of a paged public feed; [total] is the `X-Total-Count` header.
+class Paged<T> {
+  final List<T> items;
+  final int total;
+  const Paged(this.items, this.total);
+  bool get hasMore => items.length < total;
+}
+
+typedef ProductPage = Paged<Product>;
+
+/// "Ring everyone" request — API_CONTRACT_SHOP_CONSULT_LIVE §3A.
+class LiveConnect {
+  final int id;
+
+  /// PENDING | ACCEPTED | ESCALATED
+  final String status;
+  final DateTime? expiresAt;
+
+  /// Designers with the CRM open right now.
+  final int live;
+  final String? designerName;
+  final String? studioName;
+
+  LiveConnect.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      status = (j['status'] ?? 'PENDING') as String,
+      expiresAt = _dt(j['expiresAt']),
+      live = _int(j['live']),
+      designerName = j['designerName'] as String?,
+      studioName = j['studioName'] as String?;
 }
 
 class Vendor {
@@ -641,6 +773,434 @@ class Vendor {
   final String? city;
   Vendor.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
-      name = (j['name'] ?? '') as String,
+      name = projectLabel((j['name'] ?? '') as String),
       city = j['city'] as String?;
+}
+
+class AuthResult {
+  final bool newAccount;
+  final User? user;
+  final int? leadId;
+  const AuthResult({this.newAccount = false, this.user, this.leadId});
+}
+
+class ProjectContext {
+  final int leadId;
+  final String name;
+  final String stage;
+  final ProjectSummary? project;
+  final String? studioName;
+  final String? studioCity;
+  final String? studioLogoUrl;
+  final String? city;
+  ProjectContext.fromJson(Map<String, dynamic> j)
+    : leadId = _int(j['leadId']),
+      name = projectLabel((j['name'] ?? '') as String),
+      stage = (j['stage'] ?? '') as String,
+      project = j['project'] is Map
+          ? ProjectSummary.fromJson(Map<String, dynamic>.from(j['project']))
+          : null,
+      studioName = j['studioName'] as String?,
+      studioCity = j['studioCity'] as String?,
+      studioLogoUrl = j['studioLogoUrl'] as String?,
+      city = j['city'] as String?;
+}
+
+class StudioReview {
+  final int stars;
+  final String? comment;
+  final String? authorName;
+  final DateTime? updatedAt;
+  StudioReview.fromJson(Map<String, dynamic> j)
+    : stars = _int(j['stars']),
+      comment = j['comment'] as String?,
+      authorName = j['authorName'] as String?,
+      updatedAt = _dt(j['updatedAt']);
+}
+
+class CustomerSchedule {
+  final int id;
+  final int leadId;
+  final String status;
+  final String? startDate;
+  final String? endDate;
+  final List<ScheduleItem> items;
+  CustomerSchedule.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      leadId = _int(j['leadId']),
+      status = (j['status'] ?? '') as String,
+      startDate = j['startDate'] as String?,
+      endDate = j['endDate'] as String?,
+      items = _list(j['items'], ScheduleItem.fromJson);
+  int get completed => items.where((i) => i.status == 'COMPLETED').length;
+}
+
+class ScheduleItem {
+  final int id;
+  final String? section;
+  final String label;
+  final String status;
+  final int orderIndex;
+  final String? startDate;
+  final String? endDate;
+  ScheduleItem.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      section = j['section'] as String?,
+      label = (j['label'] ?? '') as String,
+      status = (j['status'] ?? '') as String,
+      orderIndex = _int(j['orderIndex']),
+      startDate = j['startDate'] as String?,
+      endDate = j['endDate'] as String?;
+}
+
+class SiteVisitFeed {
+  final bool preDesignOpen;
+  final bool postDesignOpen;
+  final String? studio;
+  final Map<String, dynamic>? site;
+  final List<SiteVisit> visits;
+  SiteVisitFeed.fromJson(Map<String, dynamic> j)
+    : preDesignOpen = j['preDesignOpen'] == true,
+      postDesignOpen = j['postDesignOpen'] == true,
+      studio = j['studio'] as String?,
+      site = j['site'] is Map ? Map<String, dynamic>.from(j['site']) : null,
+      visits = _list(j['visits'], SiteVisit.fromJson);
+}
+
+class SiteVisit {
+  final Map<String, dynamic> raw;
+  final int id;
+  final String phase;
+  final String purpose;
+  final String status;
+  final String? assigneeName;
+  final String? assigneeTitle;
+  final String? assigneePhone;
+  final String? findings;
+  final String? result;
+  final int? drawingId;
+  final String? drawingTitle;
+  final int punchOpen;
+  final int punchTotal;
+  final DateTime? preferredAt;
+  final DateTime? scheduledAt;
+  final DateTime? completedAt;
+  final List<VisitPhoto> photos;
+  SiteVisit.fromJson(Map<String, dynamic> j)
+    : raw = j,
+      id = _int(j['id']),
+      phase = (j['phase'] ?? '') as String,
+      purpose = (j['purpose'] ?? '') as String,
+      status = (j['status'] ?? '') as String,
+      assigneeName = j['assigneeName'] as String?,
+      assigneeTitle = j['assigneeTitle'] as String?,
+      assigneePhone = j['assigneePhone'] as String?,
+      findings = j['findings'] as String?,
+      result = j['result'] as String?,
+      drawingId = j['drawingId'] is num ? _int(j['drawingId']) : null,
+      drawingTitle = j['drawingTitle'] as String?,
+      punchOpen = _int(j['punchOpen']),
+      punchTotal = _int(j['punchTotal']),
+      preferredAt = _dt(j['preferredAt']),
+      scheduledAt = _dt(j['scheduledAt']),
+      completedAt = _dt(j['completedAt']),
+      photos = _list(j['photos'], VisitPhoto.fromJson);
+}
+
+class VisitPhoto {
+  final int id;
+  final String? caption;
+  final String? takenByName;
+  final DateTime? capturedAt;
+  VisitPhoto.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      caption = j['caption'] as String?,
+      takenByName = j['takenByName'] as String?,
+      capturedAt = _dt(j['capturedAt']);
+}
+
+class PublicDesigner {
+  final int id;
+  final String name;
+  final String? title;
+  final String? city;
+  final String? avatarUrl;
+  final String? bio;
+  final int? yearsExperience;
+  final String? companyName;
+  final String? companySlug;
+  final List<String> styles;
+  final List<String> portfolioUrls;
+
+  /// Server-reported presence (staging returns it on the public list).
+  final bool online;
+  PublicDesigner.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      online = j['online'] == true,
+      name = projectLabel((j['name'] ?? '') as String),
+      title = j['title'] as String?,
+      city = j['city'] as String?,
+      avatarUrl = j['avatarUrl'] as String?,
+      bio = j['bio'] as String?,
+      yearsExperience = j['yearsExperience'] is num
+          ? _int(j['yearsExperience'])
+          : null,
+      companyName = j['companyName'] as String?,
+      companySlug = j['companySlug'] as String?,
+      styles = (j['styles'] as List? ?? const []).whereType<String>().toList(),
+      portfolioUrls = (j['portfolioUrls'] as List? ?? const [])
+          .whereType<String>()
+          .toList();
+}
+
+/// Public directory card / profile for a studio. `designers` is filled on
+/// the profile endpoint only.
+class PublicStudio {
+  final int id;
+  final String name;
+  final String slug;
+  final String? city;
+  final List<String> operationalCities;
+  final String? about;
+  final String? logoUrl;
+  final String? coverUrl;
+  final String? type;
+  final int? yearsExperience;
+  final List<String> styles;
+  final List<String> portfolioUrls;
+
+  /// Image URL → caption ("Living room").
+  final Map<String, String> portfolioSections;
+  final String? leadName;
+  final String? leadTitle;
+  final String? leadAvatarUrl;
+  final int? teamSize;
+  final List<PublicDesigner> designers;
+
+  /// Absent until the studio's first review.
+  final double? rating;
+  final int? ratingCount;
+  final String? tagline;
+  final String? accreditation;
+
+  PublicStudio.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      rating = j['rating'] is num ? _num(j['rating']) : null,
+      ratingCount = j['ratingCount'] is num ? _int(j['ratingCount']) : null,
+      tagline = j['tagline'] as String?,
+      accreditation = _text(j['accreditation']),
+      name = projectLabel((j['name'] ?? '') as String),
+      slug = (j['slug'] ?? '') as String,
+      city = j['city'] as String?,
+      operationalCities = (j['operationalCities'] as List? ?? const [])
+          .whereType<String>()
+          .toList(),
+      about = j['about'] as String?,
+      logoUrl = j['logoUrl'] as String?,
+      coverUrl = j['coverUrl'] as String?,
+      type = j['type'] as String?,
+      yearsExperience = j['yearsExperience'] is num
+          ? _int(j['yearsExperience'])
+          : null,
+      styles = (j['styles'] as List? ?? const []).whereType<String>().toList(),
+      portfolioUrls = (j['portfolioUrls'] as List? ?? const [])
+          .whereType<String>()
+          .toList(),
+      portfolioSections = {
+        for (final e in (j['portfolioSections'] as Map? ?? const {}).entries)
+          if (e.value is String) '${e.key}': e.value as String,
+      },
+      leadName = j['leadName'] as String?,
+      leadTitle = j['leadTitle'] as String?,
+      leadAvatarUrl = j['leadAvatarUrl'] as String?,
+      teamSize = j['teamSize'] is num ? _int(j['teamSize']) : null,
+      designers = _list(j['designers'], PublicDesigner.fromJson);
+
+  /// Every city the studio works in, headquarters first.
+  List<String> get cities => {?city, ...operationalCities}.toList();
+}
+
+/// Studio summary on the public feeds (no customer data is ever returned).
+class StudioRef {
+  final String name;
+  final String? slug;
+  final String? logoUrl;
+  StudioRef.fromJson(Map<String, dynamic> j)
+    : name = (j['name'] ?? '') as String,
+      slug = j['slug'] as String?,
+      logoUrl = j['logoUrl'] as String?;
+}
+
+StudioRef? _studio(dynamic v) =>
+    v is Map ? StudioRef.fromJson(Map<String, dynamic>.from(v)) : null;
+
+/// GET /api/public/project-board — one live project (API_CONTRACT_PROJECT_BOARD_CURATED §1).
+class ProjectCard {
+  final int id;
+  final String? propertyType;
+  final int? areaSqft;
+  final String? city;
+  final String? style;
+  final StudioRef? studio;
+  final String stage;
+  final String stageLabel;
+  final int stageIndex;
+  final int stageCount;
+
+  /// Null until the studio approves a schedule.
+  final int? progressPct;
+  final DateTime? startDate;
+  final DateTime? targetDate;
+
+  /// Non-null finish values only, in display order, with a swatch hex for
+  /// wood tone and metal finish when the option has one.
+  final List<(String, String?)> finishes;
+  final List<BoardMaterial> materials;
+  final String? coverImageUrl;
+  final int designCount;
+
+  /// 0–1: schedule progress, else how far through the stages.
+  double get progress => progressPct != null
+      ? progressPct! / 100
+      : stageCount == 0 ? 0 : stageIndex / stageCount;
+
+  ProjectCard.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      propertyType = j['propertyType'] as String?,
+      areaSqft = j['areaSqft'] is num ? _int(j['areaSqft']) : null,
+      city = j['city'] as String?,
+      style = j['style'] as String?,
+      studio = _studio(j['studio']),
+      stage = (j['stage'] ?? '') as String,
+      stageLabel = (j['stageLabel'] ?? '') as String,
+      stageIndex = _int(j['stageIndex']),
+      stageCount = _int(j['stageCount']),
+      progressPct = j['progressPct'] is num ? _int(j['progressPct']) : null,
+      startDate = _dt(j['startDate']),
+      targetDate = _dt(j['targetDate']),
+      finishes = [
+        if (j['finishes'] case final Map f)
+          for (final k in ['colourPalette', 'woodTone', 'metalFinish', 'flooring'])
+            if (f[k] is String) (f[k] as String, f['${k}Hex'] as String?),
+      ],
+      materials = _list(j['materials'], BoardMaterial.fromJson),
+      coverImageUrl = j['coverImageUrl'] as String?,
+      designCount = _int(j['designCount']);
+}
+
+class BoardMaterial {
+  final String? brand;
+  final String? item;
+  final String? category;
+  final String? hex;
+  final String? imageUrl;
+  BoardMaterial.fromJson(Map<String, dynamic> j)
+    : brand = j['brand'] as String?,
+      item = j['item'] as String?,
+      category = j['category'] as String?,
+      hex = j['hex'] as String?,
+      imageUrl = j['imageUrl'] as String?;
+}
+
+/// GET /api/public/curated-spaces — an approved 3D render or mood board (§2).
+class CuratedSpace {
+  final int id;
+  final String imageUrl;
+
+  /// DESIGN_3D | MOOD_BOARD
+  final String section;
+  final String? space;
+  final String? floor;
+  final String? propertyType;
+  final String? city;
+  final String? style;
+  final StudioRef? studio;
+  final bool customerApproved;
+  final bool projectCompleted;
+  final DateTime? sharedAt;
+  final int? projectId;
+
+  CuratedSpace.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      projectId = j['projectId'] is num ? _int(j['projectId']) : null,
+      imageUrl = (j['imageUrl'] ?? '/api/public/curated-spaces/${j['id']}/image') as String,
+      section = (j['section'] ?? '') as String,
+      space = j['space'] as String?,
+      floor = j['floor'] as String?,
+      propertyType = j['propertyType'] as String?,
+      city = j['city'] as String?,
+      style = j['style'] as String?,
+      studio = _studio(j['studio']),
+      customerApproved = j['customerApproved'] == true,
+      projectCompleted = j['projectCompleted'] == true,
+      sharedAt = _dt(j['sharedAt']);
+}
+
+
+/// GET /api/shop/rooms — a room card (API_CONTRACT_APP_FOLLOWUPS §1).
+class ShopRoom {
+  final String roomType;
+  final String label;
+  final String? imageUrl;
+  final int productCount;
+
+  /// Live BeSpoke projects whose brief includes this room.
+  final int projectCount;
+  ShopRoom.fromJson(Map<String, dynamic> j)
+    : roomType = (j['roomType'] ?? '') as String,
+      label = (j['label'] ?? '') as String,
+      imageUrl = j['imageUrl'] as String?,
+      productCount = _int(j['productCount']),
+      projectCount = _int(j['projectCount']);
+}
+
+/// GET /api/shop/facets — chip counts; a 0-count value is absent.
+class ShopFacets {
+  final int total;
+  final Map<String, int> shopCategories;
+  final Map<String, int> shopSubCategories;
+  final Map<String, int> brands;
+  final Map<String, int> rooms;
+
+  static Map<String, int> _counts(dynamic v) =>
+      v is Map ? {for (final e in v.entries) '${e.key}': _int(e.value)} : const {};
+
+  ShopFacets.fromJson(Map<String, dynamic> j)
+    : total = _int(j['total']),
+      shopCategories = _counts(j['shopCategories']),
+      shopSubCategories = _counts(j['shopSubCategories']),
+      brands = _counts(j['brands']),
+      rooms = _counts(j['rooms']);
+}
+
+/// GET /api/public/support-contact — only the keys the admin has set.
+class SupportContact {
+  final String? email;
+  final String? phone;
+  final String? whatsapp;
+  final String? hours;
+  const SupportContact({this.email, this.phone, this.whatsapp, this.hours});
+  SupportContact.fromJson(Map<String, dynamic> j)
+    : email = j['email'] as String?,
+      phone = j['phone'] as String?,
+      whatsapp = j['whatsapp'] as String?,
+      hours = j['hours'] as String?;
+}
+
+/// Swatch hex for a brief finish from the WOOD_TONE / METAL_FINISH options
+/// (`note` holds "#8A5A3B"); null for free text or "Mixed …".
+String? finishHex(String value) {
+  for (final key in ['WOOD_TONE', 'METAL_FINISH']) {
+    for (final o in platformOptions[key] ?? const <OptionItem>[]) {
+      if ((o.value == value || o.label == value) && (o.note?.startsWith('#') ?? false)) return o.note;
+    }
+  }
+  return null;
+}
+
+/// "#RRGGBB" → 0xFFRRGGBB, or null.
+int? hexArgb(String? hex) {
+  final h = hex?.replaceAll('#', '');
+  final v = h == null || h.length != 6 ? null : int.tryParse(h, radix: 16);
+  return v == null ? null : 0xFF000000 | v;
 }

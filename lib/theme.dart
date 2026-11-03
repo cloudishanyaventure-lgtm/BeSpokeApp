@@ -1,43 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-// ---- design tokens (MOBILE_APP.md §1) -------------------------------------
+// ---- Stitch design tokens ------------------------------------------------
 
-const bg = Color(0xFFFDF3EF); // warm blush app background
+const bg = Color(0xFFFCF8F3); // warm cream app background
 const surface = Color(0xFFFFFFFF); // cards
-const surfaceTint = Color(0xFFFBEDE6); // banners, chips, inset panels
-const terra = Color(0xFFB4552D); // brand, primary, active tab, links
+const surfaceTint = Color(0xFFF4ECE8); // studio panels and inset surfaces
+const terra = Color(0xFFB85D36); // brand, primary, active tab, links
+const terraDeep = Color(0xFF8D4A2B); // Explore CTAs and designer marks
+const brandSplash = Color(0xFFB4552D); // launcher/splash background (android colors.xml)
+const sand = Color(0xFFD4B483); // consultation CTA on the dark card
 const ink = Color(0xFF2B2523); // headings and body
 const inkMuted = Color(0xFF6B615C); // secondary text
-const inkFaint = Color(0xFF9C918B); // captions, inactive tabs
-const line = Color(0xFFEFE2DC); // hairlines, borders
+const inkFaint = Color(0xFF796F67); // captions, inactive tabs
+const line = Color(0xFFECE3DC); // hairlines, borders
 const good = Color(0xFF3F6C51);
 const goodSoft = Color(0xFFE8F0EA);
 const warn = Color(0xFFB7791F);
 const warnSoft = Color(0xFFF9EFDC);
 const bad = Color(0xFFB3403A);
 
-const cardRadius = BorderRadius.all(Radius.circular(16));
+const cardRadius = BorderRadius.all(Radius.circular(6));
 const pillRadius = BorderRadius.all(Radius.circular(999));
 const hairline = BorderSide(color: line, width: 1);
 
 // ---- type -----------------------------------------------------------------
 
-/// Fraunces — screen titles, card titles, numbers.
+/// Noto Serif — screen titles, card titles, numbers.
 TextStyle display(
   double size, {
   Color color = ink,
   FontWeight weight = FontWeight.w600,
   FontStyle? style,
   double? height,
-}) =>
-    GoogleFonts.fraunces(
-      fontSize: size,
-      color: color,
-      fontWeight: weight,
-      fontStyle: style,
-      height: height,
-    );
+}) => GoogleFonts.notoSerif(
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  fontStyle: style,
+  height: height,
+);
 
 /// Inter — body and UI.
 TextStyle bodyText(
@@ -47,25 +49,26 @@ TextStyle bodyText(
   double height = 1.45,
   FontStyle? style,
   double? letterSpacing,
-}) =>
-    GoogleFonts.inter(
-      fontSize: size,
-      color: color,
-      fontWeight: weight,
-      height: height,
-      fontStyle: style,
-      letterSpacing: letterSpacing,
-    );
+}) => GoogleFonts.inter(
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  height: height,
+  fontStyle: style,
+  letterSpacing: letterSpacing,
+);
 
 /// Inter 11sp, tracked, uppercase — the micro-label.
-TextStyle microStyle({Color color = inkFaint, FontWeight weight = FontWeight.w600}) =>
-    GoogleFonts.inter(
-      fontSize: 11,
-      color: color,
-      fontWeight: weight,
-      letterSpacing: 1.4,
-      height: 1.2,
-    );
+TextStyle microStyle({
+  Color color = inkFaint,
+  FontWeight weight = FontWeight.w600,
+}) => GoogleFonts.inter(
+  fontSize: 11,
+  color: color,
+  fontWeight: weight,
+  letterSpacing: 1.4,
+  height: 1.2,
+);
 
 // ---- theme ----------------------------------------------------------------
 
@@ -84,19 +87,35 @@ ThemeData buildTheme() {
   );
 
   InputBorder border(Color c) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: c, width: 1),
-      );
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(color: c, width: 1),
+  );
 
   return ThemeData(
     useMaterial3: true,
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: _MotionTransitions(
+          FadeUpwardsPageTransitionsBuilder(),
+        ),
+        TargetPlatform.iOS: _MotionTransitions(
+          CupertinoPageTransitionsBuilder(),
+        ),
+        TargetPlatform.macOS: _MotionTransitions(
+          CupertinoPageTransitionsBuilder(),
+        ),
+      },
+    ),
     colorScheme: scheme,
     scaffoldBackgroundColor: bg,
     canvasColor: bg,
     dividerColor: line,
     splashColor: terra.withValues(alpha: 0.06),
     highlightColor: terra.withValues(alpha: 0.04),
-    textTheme: GoogleFonts.interTextTheme().apply(bodyColor: ink, displayColor: ink),
+    textTheme: GoogleFonts.interTextTheme().apply(
+      bodyColor: ink,
+      displayColor: ink,
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
@@ -153,16 +172,26 @@ ThemeData buildTheme() {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: const RoundedRectangleBorder(borderRadius: cardRadius, side: hairline),
+      shape: const RoundedRectangleBorder(
+        borderRadius: cardRadius,
+        side: hairline,
+      ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: surface,
       selectedColor: terra,
       side: hairline,
       shape: const StadiumBorder(),
-      labelStyle: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500, color: ink),
+      labelStyle: GoogleFonts.inter(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: ink,
+      ),
       secondaryLabelStyle: GoogleFonts.inter(
-          fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Colors.white,
+      ),
       showCheckmark: false,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     ),
@@ -201,4 +230,26 @@ ThemeData buildTheme() {
       errorStyle: bodyText(12, color: bad),
     ),
   );
+}
+
+class _MotionTransitions extends PageTransitionsBuilder {
+  final PageTransitionsBuilder delegate;
+  const _MotionTransitions(this.delegate);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => MediaQuery.disableAnimationsOf(context)
+      ? child
+      : delegate.buildTransitions(
+          route,
+          context,
+          animation,
+          secondaryAnimation,
+          child,
+        );
 }

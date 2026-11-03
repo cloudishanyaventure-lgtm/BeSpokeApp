@@ -40,6 +40,7 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _controller = PageController();
   int _page = 0;
+  bool _navigating = false;
 
   @override
   void dispose() {
@@ -47,8 +48,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  void _go(Widget screen) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  // Ignore repeat taps while a route is already being pushed.
+  Future<void> _go(Widget screen) async {
+    if (_navigating) return;
+    _navigating = true;
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    _navigating = false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +80,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: PageView.builder(
                 controller: _controller,
                 itemCount: _slides.length,
-                onPageChanged: (i) => setState(() => _page = i),
+                onPageChanged: (i) => setState(() { _page = i; }),
                 itemBuilder: (_, i) => _SlideView(_slides[i]),
               ),
             ),
@@ -125,6 +131,7 @@ class _SlideView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       child: Column(
@@ -148,9 +155,19 @@ class _SlideView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          Text(slide.title, style: display(30, height: 1.15)),
+          // Reserve two lines for title and body so the photo keeps the
+          // same height from slide to slide.
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: scale(30) * 1.15 * 2),
+            child: Text(slide.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                style: display(30, height: 1.15)),
+          ),
           const SizedBox(height: 10),
-          Text(slide.body, style: bodyText(15)),
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: scale(15) * 1.45 * 2),
+            child: Text(slide.body, maxLines: 4, overflow: TextOverflow.ellipsis,
+                style: bodyText(15)),
+          ),
         ],
       ),
     );

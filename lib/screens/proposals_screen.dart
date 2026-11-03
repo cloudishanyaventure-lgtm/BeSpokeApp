@@ -29,7 +29,7 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Proposals')),
+      appBar: AppBar(title: const Text('BOQ / Quotation')),
       body: RefreshIndicator(
         color: terra,
         onRefresh: () async {
@@ -48,7 +48,7 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
             }
             if (snap.hasError) {
               return _scroll([
-                SizedBox(height: 380, child: ErrorView('${snap.error}', onRetry: _reload)),
+                SizedBox(height: 380, child: ErrorView(userMessage(snap.error), onRetry: _reload)),
               ]);
             }
             final quotes = snap.data ?? const <Quote>[];

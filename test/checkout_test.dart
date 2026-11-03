@@ -1,3 +1,4 @@
+import 'package:bespoke_customer/api.dart';
 import 'package:bespoke_customer/models.dart';
 import 'package:bespoke_customer/screens/checkout_screen.dart';
 import 'package:flutter/material.dart';
@@ -7,10 +8,13 @@ import 'package:google_fonts/google_fonts.dart';
 void main() {
   testWidgets('Checkout retains its request key after network failure and shows server order confirmation', (tester) async {
     GoogleFonts.config.allowRuntimeFetching = false;
+    tester.view.physicalSize = const Size(1080, 4000);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     final requests = <Map<String, dynamic>>[];
     await tester.pumpWidget(MaterialApp(home: CheckoutScreen(product: Product.fromJson({'id': 4, 'name': 'Oak chair', 'price': 2500, 'category': 'FURNITURE'}), place: (request) async {
       requests.add(request);
-      if (requests.length == 1) throw Exception('Connection interrupted');
+      if (requests.length == 1) throw ApiException('Connection interrupted', 0);
       return [{'id': 9, 'vendorName': 'Oak works', 'total': 2500}];
     })));
     await tester.pumpAndSettle();

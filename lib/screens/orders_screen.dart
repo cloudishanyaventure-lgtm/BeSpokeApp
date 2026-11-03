@@ -29,7 +29,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       future: orders,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return ErrorView(snapshot.error.toString(), onRetry: refresh);
+          return ErrorView(userMessage(snapshot.error), onRetry: refresh);
         }
         if (!snapshot.hasData) {
           return const LoadingView(message: 'Loading your orders');
@@ -64,7 +64,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Order #${order['id']} · ${order['vendorName']}',
+                          'Order #${order['id']}${order['vendorName'] is String ? ' · ${order['vendorName']}' : ''}',
                           style: display(18),
                         ),
                         const SizedBox(height: 8),
@@ -83,12 +83,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 5),
                             child: Text(
-                              '${item['qty']} × ${item['name']} · ₹${item['price']} each',
+                              '${item['qty']} × ${item['name']} · ${formatMoney(item['price'] as num?)} each',
                             ),
                           ),
                         const SizedBox(height: 12),
                         Text(
-                          'Total ₹${order['total']}',
+                          'Total ${formatMoney(order['total'] as num?)}',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 8),
