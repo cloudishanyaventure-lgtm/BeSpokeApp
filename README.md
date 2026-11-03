@@ -69,9 +69,9 @@ that **ends with the app's 11-character hash**, which depends on the signing key
 |---|---|
 | Release / upload key (sideloaded test APKs) | `St+qeq1Ofx7` |
 | Debug key (this machine) | `fxVyK/+sCzp` |
-| Play Store (Play App Signing key) | compute from Play Console → App integrity → app signing certificate |
+| **Play Store (Play App Signing key) — use in production** | `hDA0I8xXGBM` |
 
-Example SMS: `482913 is your BeSpoke sign-in code. Valid for 10 minutes. St+qeq1Ofx7`
+Example SMS: `482913 is your BeSpoke sign-in code. Valid for 10 minutes. hDA0I8xXGBM`
 (≤140 bytes, one 6-digit number). iOS fills the code from Messages via the
 field's `oneTimeCode` hint, no hash needed.
 
