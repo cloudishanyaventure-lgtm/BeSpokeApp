@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:logger/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'market.dart';
 import 'models.dart';
 
 int _intValue(dynamic value) => value is num ? value.toInt() : 0;
@@ -113,6 +114,8 @@ class Api {
     final prefs = await SharedPreferences.getInstance();
     if (token != _token || session != _sessionVersion) return;
     _userId = user.id;
+    // The account's own market wins over whatever was picked before sign-in.
+    unawaited(selectMarket(user.country));
     final saved = prefs.getInt('customer_project_${user.id}');
     contexts.value = available;
     final valid = available.where((p) => p.leadId == saved);
@@ -269,6 +272,7 @@ class Api {
         'POST' => _client.post(uri, headers: headers, body: jsonEncode(body)),
         'PUT' => _client.put(uri, headers: headers, body: jsonEncode(body)),
         'GET' => _client.get(uri, headers: headers),
+        'DELETE' => _client.delete(uri, headers: headers),
         _ => throw ArgumentError.value(method, 'method'),
       };
       res = await request.timeout(const Duration(seconds: 20));
@@ -438,6 +442,8 @@ class Api {
               'propertyType': propertyType,
               'code': ?code,
               'phoneCode': ?phoneCode,
+              // The account's market; every project it starts inherits it.
+              'country': marketCountry.value,
             },
           )),
     );
@@ -670,11 +676,13 @@ class Api {
     int id,
     String decision, [
     String? comment,
+    // Markets with a cancellation window: "start work before it ends".
+    bool? earlyStart,
   ]) async => Quote.fromJson(
     (await _req(
           'POST',
           '/api/my/quotes/$id/decision',
-          body: {'decision': decision, 'comment': comment},
+          body: {'decision': decision, 'comment': comment, 'earlyStart': ?earlyStart},
         ))
         as Map<String, dynamic>,
   );
@@ -745,6 +753,8 @@ class Api {
     int stars, {
     String? comment,
     int? leadId,
+    // May BeSpoke show it on the designer's page. Omitted keeps the saved answer.
+    bool? publicOk,
   }) async {
     if (stars < 1 || stars > 5) {
       throw ApiException('Choose between 1 and 5 stars.', 400);
@@ -753,7 +763,7 @@ class Api {
       'POST',
       '/api/my/review',
       leadId: leadId,
-      body: {'stars': stars, 'comment': ?comment},
+      body: {'stars': stars, 'comment': ?comment, 'publicOk': ?publicOk},
     );
   }
 
@@ -780,6 +790,123 @@ class Api {
       leadId: leadId,
       body: {'designerId': designerId},
     );
+  }
+
+  // ---- designer flow (DESIGNER_FLOW_API.md) ----
+
+  static Future<Map<String, dynamic>> marketPack(String country) => _get(
+    Uri(path: '/api/public/market', queryParameters: {'country': country}).toString(),
+  );
+
+  /// Designers ordered by fit to the selected project's brief; without a
+  /// project, by market only. A server that predates the flow (404) falls
+  /// back to the live directory, flagged [DesignerSearch.legacy].
+  static Future<DesignerSearch> searchDesigners() async {
+    try {
+      return DesignerSearch.fromJson(
+        isSignedIn && selectedLeadId.value != null
+            ? await _get('/api/my/designers')
+            : await _get(
+                Uri(
+                  path: '/api/public/designers/search',
+                  queryParameters: {'country': marketCountry.value},
+                ).toString(),
+              ),
+      );
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+      return DesignerSearch(await liveDesigners(), legacy: true);
+    }
+  }
+
+  /// The full profile; carries `fit` when a project is selected.
+  static Future<PublicDesigner> designerProfile(int id) async {
+    if (isSignedIn && selectedLeadId.value != null) {
+      try {
+        return PublicDesigner.fromJson(await _get('/api/my/designers/$id'));
+      } on ApiException catch (e) {
+        if (e.status != 404) rethrow;
+      }
+    }
+    return publicDesigner(id);
+  }
+
+  static Future<ShowcaseProject> showcaseProject(int id) async =>
+      ShowcaseProject.fromJson(await _get('/api/public/projects/$id'));
+
+  static Future<List<PublicReview>> designerReviews(int id) async =>
+      (await _getList('/api/public/designers/$id/reviews'))
+          .map((j) => PublicReview.fromJson(j as Map<String, dynamic>))
+          .toList();
+
+  static Future<List<SlotDay>> designerSlots(int id) async =>
+      (await _getList('/api/public/designers/$id/slots'))
+          .map((j) => SlotDay.fromJson(j as Map<String, dynamic>))
+          .toList();
+
+  /// Null when the server predates the flow, or there is no project to
+  /// shortlist for: callers then keep today's direct Connect.
+  static Future<Shortlist?> shortlist() async {
+    if (!isSignedIn || selectedLeadId.value == null) return null;
+    try {
+      return Shortlist.fromJson(await _get('/api/my/shortlist'));
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// 409 when the project's shortlist already holds three designers.
+  static Future<void> saveDesigner(int designerId) async {
+    await _req('PUT', '/api/my/shortlist/$designerId', body: const {});
+  }
+
+  static Future<void> unsaveDesigner(int designerId) async {
+    await _req('DELETE', '/api/my/shortlist/$designerId');
+  }
+
+  /// A request, not a booking: the designer still has to confirm.
+  /// 409 when someone else just took the slot.
+  static Future<Consultation> requestConsultation({
+    required int designerId,
+    required String format,
+    required String slotAt,
+    String? address,
+  }) async => Consultation.fromJson(
+    _map(
+      await _req(
+        'POST',
+        '/api/my/consultations',
+        body: {'designerId': designerId, 'format': format, 'slotAt': slotAt, 'address': ?address},
+      ),
+    ),
+  );
+
+  static Future<Consultation> consultation(int id) async =>
+      Consultation.fromJson(await _get('/api/my/consultations/$id'));
+
+  static Future<Consultation> rescheduleConsultation(int id, String slotAt) async =>
+      Consultation.fromJson(
+        _map(await _req('POST', '/api/my/consultations/$id/reschedule', body: {'slotAt': slotAt})),
+      );
+
+  static Future<Consultation> cancelConsultation(int id) async =>
+      Consultation.fromJson(_map(await _req('POST', '/api/my/consultations/$id/cancel', body: const {})));
+
+  /// Answer to a time the designer proposed instead.
+  static Future<Consultation> answerProposedTime(int id, {required bool accept}) async =>
+      Consultation.fromJson(
+        _map(await _req('POST', '/api/my/consultations/$id/proposal', body: {'accept': accept})),
+      );
+
+  /// Hands the selected project to [designerId]'s studio. Safe to repeat.
+  static Future<void> chooseDesigner(int designerId) async {
+    await _req('POST', '/api/my/choose', body: {'designerId': designerId});
+  }
+
+  /// Only where the market has a cancellation window; 409 outside it.
+  static Future<void> requestCancellation(String? reason) async {
+    await _req('POST', '/api/my/cancel-agreement', body: {'reason': ?reason});
   }
 
   /// Online first, at most 30; only studios taking leads.

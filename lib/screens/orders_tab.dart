@@ -6,9 +6,11 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'brief_wizard_screen.dart';
 import 'discover_screens.dart';
+import 'designer_search_screen.dart';
 import 'explore_screen.dart';
 import 'live_connect.dart';
 import 'projects_screen.dart';
+import 'shortlist_screen.dart';
 import 'workspace_screen.dart' show FadeSlideIn;
 
 /// Orders tab — the Stitch "Explore" page: brief CTA, quick browse, rooms,
@@ -108,6 +110,10 @@ class _OrdersTabState extends State<OrdersTab> {
       (Api.selectedLeadId.value == null ? null : Api.journey());
   String? _style;
 
+  /// Null without a project, or on a server that predates the shortlist.
+  late Future<Shortlist?> _shortlist = _loadShortlist();
+  Future<Shortlist?> _loadShortlist() => Api.shortlist().catchError((_) => null);
+
   Future<List<PublicStudio>> _load() async {
     final list = (await (widget.loadStudios ?? Api.publicStudios)())
         .where((s) => s.type == null || s.type == 'DESIGN')
@@ -138,7 +144,7 @@ class _OrdersTabState extends State<OrdersTab> {
   }
 
   void _briefSaved() {
-    if (mounted) setState(() { _journey = _loadJourney(); });
+    if (mounted) setState(() { _journey = _loadJourney(); _shortlist = _loadShortlist(); });
   }
 
   void _cityChanged() {
@@ -188,6 +194,7 @@ class _OrdersTabState extends State<OrdersTab> {
         children: [
           enter(_hero()),
           enter(_stats()),
+          enter(_findDesigner()),
           enter(_quickBrowse()),
           enter(_spaces()),
           enter(_verifiedDesigners()),
@@ -261,6 +268,56 @@ class _OrdersTabState extends State<OrdersTab> {
         ),
       ],
     ])),
+  );
+
+  // ---- find a designer ----
+
+  /// Entry to the compare-then-choose flow; shows the shortlist once it has
+  /// someone on it.
+  Widget _findDesigner() => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+    child: FutureBuilder<Shortlist?>(
+      future: _shortlist,
+      builder: (context, snap) {
+        final list = snap.data;
+        final decided = list?.decided ?? false;
+        final count = list?.entries.length ?? 0;
+        return SectionCard(
+          tinted: true,
+          padding: const EdgeInsets.all(16),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(
+                builder: (_) => decided || count > 0 ? const ShortlistScreen() : const DesignerSearchScreen(),
+              ))
+              .then((_) => _briefSaved()),
+          child: Row(children: [
+            Icon(count > 0 ? Icons.favorite_rounded : Icons.person_search_outlined, color: terraDeep),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  decided
+                      ? 'Your designer'
+                      : count > 0
+                      ? 'Your shortlist · $count of ${list!.max}'
+                      : 'Find your designer',
+                  style: display(17),
+                ),
+                Text(
+                  decided
+                      ? 'See what happens next'
+                      : count > 0
+                      ? list!.entries.map((e) => '${e.designer.firstName}: ${shortlistStatusLabel(e.status)}').join(' · ')
+                      : 'Talk to up to 3 designers free, then choose',
+                  style: bodyText(13),
+                ),
+              ]),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: inkFaint),
+          ]),
+        );
+      },
+    ),
   );
 
   // ---- quick browse ----

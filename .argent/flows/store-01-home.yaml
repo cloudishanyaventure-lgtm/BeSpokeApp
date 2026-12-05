@@ -1,0 +1,6 @@
+steps:
+  - echo: Assumes the staging test account is already signed in (see goldie/goldie.config.ts)
+  - launch: in.bespokedesign.customer
+  - await: { visible: { text: Start your 2-min project brief }, timeout: 20000 }
+  - wait: 1500
+  - await: { idle: true }

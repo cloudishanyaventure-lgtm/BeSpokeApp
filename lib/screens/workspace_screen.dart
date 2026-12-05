@@ -806,6 +806,7 @@ class _ReviewSheet extends StatefulWidget {
 class _ReviewSheetState extends State<_ReviewSheet> {
   late int _stars = widget.current?.stars ?? 0;
   late final _comment = TextEditingController(text: widget.current?.comment);
+  late bool _publicOk = widget.current?.publicOk ?? false;
   bool _busy = false;
   String? _error;
 
@@ -826,6 +827,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
         _stars,
         comment: text.isEmpty ? null : text,
         leadId: widget.leadId,
+        publicOk: _publicOk,
       );
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -878,6 +880,14 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           decoration: const InputDecoration(
             hintText: 'Tell others about your experience (optional)',
           ),
+        ),
+        CheckboxListTile(
+          value: _publicOk,
+          onChanged: (v) => setState(() { _publicOk = v ?? false; }),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text('BeSpoke may show this review on the designer’s page', style: bodyText(14, color: ink)),
+          subtitle: Text('Shown with your first name and initial. You can change this later.', style: bodyText(12.5)),
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),

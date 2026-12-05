@@ -19,7 +19,7 @@ void _projectAssigned() => briefVersion.value++;
 /// "Ring everyone" (§3A) as a bottom sheet. Closing it only stops polling;
 /// the server escalates the request on its own.
 Future<void> ringDesigners(BuildContext context, {Future<LiveConnect> Function()? start, Future<LiveConnect> Function(int id)? poll}) {
-  if (Api.selectedLeadId.value == null) return _needsProject(context);
+  if (Api.selectedLeadId.value == null) return needsProject(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -28,7 +28,7 @@ Future<void> ringDesigners(BuildContext context, {Future<LiveConnect> Function()
   );
 }
 
-Future<void> _needsProject(BuildContext context) => showDialog<void>(
+Future<void> needsProject(BuildContext context) => showDialog<void>(
   context: context,
   builder: (c) => AlertDialog(
     title: const Text('Start your brief first'),
@@ -305,35 +305,11 @@ class _LiveDesignersScreenState extends State<LiveDesignersScreen> {
   }
 
   Future<void> _connect(PublicDesigner d) async {
-    if (Api.selectedLeadId.value == null) return _needsProject(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Connect with ${d.name}?'),
-        content: Text(
-          'Your project goes to ${d.companyName ?? 'their studio'} and ${d.name} becomes your designer. '
-          "This can't be moved to another studio later.",
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Connect')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
     setState(() { _connecting = d.id; });
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await (widget.connect ?? Api.connectDesigner)(d.id);
-      _projectAssigned();
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      messenger.showSnackBar(SnackBar(content: Text("You're connected with ${d.name}. They'll be in touch shortly.")));
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
-    } finally {
-      if (mounted) setState(() { _connecting = null; });
-    }
+    final nav = Navigator.of(context);
+    final connected = await connectWithDesigner(context, d, connect: widget.connect);
+    if (connected) nav.pop();
+    if (mounted) setState(() { _connecting = null; });
   }
 
   @override
@@ -478,6 +454,44 @@ class _DesignerTile extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+/// Today's direct Connect, shared by the live list and (on servers without
+/// the shortlist flow) the designer profile. True once the project has moved.
+Future<bool> connectWithDesigner(
+  BuildContext context,
+  PublicDesigner d, {
+  Future<void> Function(int designerId)? connect,
+}) async {
+  if (Api.selectedLeadId.value == null) {
+    await needsProject(context);
+    return false;
+  }
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text('Connect with ${d.name}?'),
+      content: Text(
+        'Your project goes to ${d.companyName ?? 'their studio'} and ${d.name} becomes your designer. '
+        "This can't be moved to another studio later.",
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Connect')),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  try {
+    await (connect ?? Api.connectDesigner)(d.id);
+    _projectAssigned();
+    messenger.showSnackBar(SnackBar(content: Text("You're connected with ${d.name}. They'll be in touch shortly.")));
+    return true;
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
+    return false;
   }
 }
 

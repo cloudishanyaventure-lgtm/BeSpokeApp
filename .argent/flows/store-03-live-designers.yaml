@@ -1,0 +1,7 @@
+steps:
+  - launch: in.bespokedesign.customer
+  - await: { visible: { text: Talk to one now }, timeout: 20000 }
+  - tap: { text: Talk to one now }
+  - await: { visible: { text: Ring designers }, timeout: 15000 }
+  - wait: 1000
+  - await: { idle: true }

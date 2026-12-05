@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../market.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/widgets.dart';
@@ -77,14 +78,14 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
   late Quote _quote = widget.quote;
   bool _busy = false;
 
-  Future<void> _decide(String decision, [String? comment]) async {
+  Future<void> _decide(String decision, [String? comment, bool? earlyStart]) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     if (_busy) return;
     try {
       _ensureScope();
       setState(() { _busy = true; });
-      final updated = await Api.decideQuote(_quote.id, decision, comment);
+      final updated = await Api.decideQuote(_quote.id, decision, comment, earlyStart);
       if (!mounted) return;
       setState(() {
         _quote = updated;
@@ -123,31 +124,52 @@ class _ProposalDetailScreenState extends State<ProposalDetailScreen> {
   }
 
   Future<void> _approve() async {
+    // Where the market gives a right to cancel, say so before approving and
+    // record whether work may start inside that window.
+    final window = market.canCancel;
+    var earlyStart = false;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Approve this proposal?'),
-        content: Text(
-          'You are approving “${_quote.title}” at ${formatMoney(_quote.total)}. '
-          'Your designer is notified straight away and the project moves toward procurement.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(
-              'Cancel',
-              style: bodyText(15, color: inkMuted, weight: FontWeight.w600),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialog) => AlertDialog(
+          title: const Text('Approve this proposal?'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              'You are approving “${_quote.title}” at ${market.money(_quote.total)}. '
+              'Your designer is notified straight away and the project moves toward procurement.',
             ),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Approve'),
-          ),
-        ],
+            if (window) ...[
+              const SizedBox(height: 12),
+              Text('You can cancel for ${market.cancelDays} days after approving.',
+                  style: bodyText(14, color: ink, weight: FontWeight.w600)),
+              CheckboxListTile(
+                value: earlyStart,
+                onChanged: (v) => setDialog(() { earlyStart = v ?? false; }),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text('Start work now, before the ${market.cancelDays} days end', style: bodyText(14, color: ink)),
+                subtitle: Text('If you then cancel, you pay only for work already done.', style: bodyText(12.5)),
+              ),
+            ],
+          ]),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(
+                'Cancel',
+                style: bodyText(15, color: inkMuted, weight: FontWeight.w600),
+              ),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Approve'),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _decide('APPROVED');
+    await _decide('APPROVED', null, window ? earlyStart : null);
   }
 
   @override

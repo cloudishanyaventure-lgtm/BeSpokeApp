@@ -1,0 +1,7 @@
+steps:
+  - launch: in.bespokedesign.customer
+  - await: { visible: { text: MY DESIGNS }, timeout: 20000 }
+  - tap: { text: MY DESIGNS }
+  - await: { visible: { text: Design Workspace }, timeout: 15000 }
+  - wait: 1000
+  - await: { idle: true }

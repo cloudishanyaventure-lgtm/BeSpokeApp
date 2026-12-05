@@ -7,6 +7,7 @@ import '../widgets/native.dart';
 import '../widgets/widgets.dart';
 import 'brief_wizard_screen.dart';
 import 'curated_screens.dart';
+import 'designer_profile_screen.dart';
 import 'workspace_screen.dart' show FadeSlideIn;
 
 /// Back button on a cream disc so it stays legible over cover photos.
@@ -122,86 +123,14 @@ void openImage(BuildContext context, String url) => Navigator.of(context).push(
 
 // ---- designer profile -----------------------------------------------------------
 
+/// Kept as the one entry point every list already uses; the profile itself
+/// lives in designer_profile_screen.dart.
 class DesignerScreen extends StatelessWidget {
   final PublicDesigner designer;
   const DesignerScreen({super.key, required this.designer});
 
   @override
-  Widget build(BuildContext context) {
-    final d = designer;
-    final meta = [
-      d.title,
-      d.city,
-      if (d.yearsExperience != null) '${d.yearsExperience} yrs experience',
-    ].whereType<String>().toList();
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            leading: d.portfolioUrls.isEmpty ? null : const ScrimBackButton(),
-            actions: [
-              ShareButton('${d.name} on BeSpoke: https://bespokedesign.in/designers/${d.id}',
-                  overImage: d.portfolioUrls.isNotEmpty),
-            ],
-            expandedHeight: d.portfolioUrls.isEmpty ? null : 260,
-            flexibleSpace: d.portfolioUrls.isEmpty
-                ? null
-                : FlexibleSpaceBar(
-                    background: Hero(tag: 'designer-${d.id}', child: netImage(d.portfolioUrls.first)),
-                  ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-            sliver: SliverList.list(children: [
-              if (d.companyName != null) MicroLabel(d.companyName!.toUpperCase(), color: terra),
-              const SizedBox(height: 6),
-              Text(d.name, style: display(26)),
-              const SizedBox(height: 6),
-              Text(meta.join(' · '), style: bodyText(13.5)),
-              if (d.styles.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final s in d.styles) Chip(label: Text(statusLabel(s))),
-                ]),
-              ],
-              if (d.bio?.isNotEmpty ?? false) ...[
-                const SizedBox(height: 16),
-                Text(d.bio!, style: bodyText(14.5, color: ink)),
-              ],
-              if (d.portfolioUrls.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const MicroLabel('PORTFOLIO'),
-                const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  children: [
-                    for (final url in d.portfolioUrls)
-                      Semantics(
-                        button: true,
-                        label: 'Portfolio image',
-                        child: GestureDetector(
-                          onTap: () => openImage(context, url),
-                          child: ClipRRect(borderRadius: cardRadius, child: netImage(url)),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (Api.selectedLeadId.value != null) ...[
-                const SizedBox(height: 28),
-                PrimaryButton(label: 'Start 2-min Project Brief', onPressed: () => openBriefWizard(context)),
-              ],
-            ]),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DesignerProfileScreen(designer: designer);
 }
 
 // ---- studio profile ------------------------------------------------------------
@@ -248,7 +177,11 @@ class _StudioScreenState extends State<StudioScreen> {
             sliver: SliverList.list(children: [
               Row(children: [
                 Expanded(child: Text(st.name, style: display(26))),
-                const Icon(Icons.verified_outlined, color: terraDeep, size: 20),
+                if (st.verified)
+                  const Tooltip(
+                    message: 'Identity and business checked by BeSpoke',
+                    child: Icon(Icons.verified_outlined, color: terraDeep, size: 20),
+                  ),
               ]),
               const SizedBox(height: 4),
               StudioRating(st.rating, st.ratingCount, size: 14),
@@ -334,6 +267,99 @@ class _StudioScreenState extends State<StudioScreen> {
         ]),
       );
     },
+  );
+}
+
+// ---- knowledge centre ----------------------------------------------------------
+
+/// Preferred brands by material category, reached from every profile and
+/// past home. Brand notes are BeSpoke's own; no popularity counts are shown.
+class KnowledgeCentreScreen extends StatefulWidget {
+  final Future<List<Map<String, dynamic>>> Function()? load;
+  const KnowledgeCentreScreen({super.key, this.load});
+
+  @override
+  State<KnowledgeCentreScreen> createState() => _KnowledgeCentreScreenState();
+}
+
+class _KnowledgeCentreScreenState extends State<KnowledgeCentreScreen> {
+  late Future<List<Map<String, dynamic>>> _future = _load();
+  String? _slug;
+
+  Future<List<Map<String, dynamic>>> _load() => (widget.load ?? Api.materialCategories)();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Knowledge Centre')),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const LoadingView();
+        if (snap.hasError) {
+          return ErrorView(userMessage(snap.error), onRetry: () => setState(() { _future = _load(); }));
+        }
+        final categories = [
+          for (final c in snap.data!)
+            if ((c['brands'] as List? ?? const []).whereType<Map>().isNotEmpty) c,
+        ];
+        if (categories.isEmpty) {
+          return const EmptyState(
+            icon: Icons.menu_book_outlined,
+            title: 'Brand guides are on the way',
+            message: 'Browse the Material Library in the meantime.',
+          );
+        }
+        final current = categories.where((c) => c['slug'] == _slug).firstOrNull ?? categories.first;
+        final brands = (current['brands'] as List).whereType<Map>().toList();
+        return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
+          Text('Brands our designers prefer', style: display(24, height: 1.2)),
+          const SizedBox(height: 6),
+          Text('The same guide on every profile. Pick a material to see the brands and why.', style: bodyText(13.5)),
+          const SizedBox(height: 14),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final c in categories)
+              ChoiceChip(
+                label: Text('${c['name']}'),
+                selected: c == current,
+                onSelected: (_) => setState(() { _slug = c['slug'] as String?; }),
+              ),
+          ]),
+          const SizedBox(height: 16),
+          for (final b in brands)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SectionCard(
+                padding: const EdgeInsets.all(14),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (b['imageUrl'] is String && (b['imageUrl'] as String).isNotEmpty) ...[
+                    ClipRRect(
+                      borderRadius: cardRadius,
+                      child: SizedBox(width: 52, height: 52, child: netImage(b['imageUrl'] as String, fit: BoxFit.contain)),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${b['name'] ?? ''}', style: display(16)),
+                      if (b['note'] is String && (b['note'] as String).trim().isNotEmpty)
+                        Text(b['note'] as String, style: bodyText(13.5)),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          const SizedBox(height: 6),
+          OutlineButton(
+            label: 'See ${current['name']} in the Material Library',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => MaterialListScreen(slug: '${current['slug']}', name: '${current['name']}'),
+              ),
+            ),
+          ),
+        ]);
+      },
+    ),
   );
 }
 

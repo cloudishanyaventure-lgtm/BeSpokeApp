@@ -105,8 +105,12 @@ class User {
   final String? avatarUrl;
   final String? bespokeClientId;
 
+  /// ISO-2 market of the account ("IN", "GB"); absent on older servers.
+  final String? country;
+
   User.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
+      country = j['country'] as String?,
       name = projectLabel((j['name'] ?? '') as String),
       email = (j['email'] ?? '') as String,
       phone = j['phone'] as String?,
@@ -160,8 +164,17 @@ class Journey {
   final List<RouteEvent> routeHistory;
   final DrawingCounts drawingCounts;
 
+  /// Last moment the customer may cancel with this studio; null where the
+  /// market has no cancellation window (India) or no studio is chosen.
+  final DateTime? cancelUntil;
+  final AgreementCancellation? cancellation;
+
   Journey.fromJson(Map<String, dynamic> j)
-    : lead = j['lead'] is Map
+    : cancelUntil = _dt(j['cancelUntil']),
+      cancellation = j['cancellation'] is Map
+          ? AgreementCancellation.fromJson(Map<String, dynamic>.from(j['cancellation']))
+          : null,
+      lead = j['lead'] is Map
           ? LeadJourney.fromJson(j['lead'] as Map<String, dynamic>)
           : null,
       designer = j['designer'] is Map
@@ -430,8 +443,14 @@ class Quote {
   final double total;
   final List<QuoteItem> items;
 
+  /// Why the designer sent a new version after one was approved.
+  final String? changeNote;
+  final DateTime? proposedStartDate;
+
   Quote.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
+      changeNote = _text(j['changeNote']),
+      proposedStartDate = _dt(j['proposedStartDate']),
       version = _int(j['version']),
       title = (j['title'] ?? '') as String,
       status = (j['status'] ?? '') as String,
@@ -811,8 +830,12 @@ class StudioReview {
   final String? comment;
   final String? authorName;
   final DateTime? updatedAt;
+
+  /// The customer allowed BeSpoke to show it on the designer's page.
+  final bool publicOk;
   StudioReview.fromJson(Map<String, dynamic> j)
     : stars = _int(j['stars']),
+      publicOk = j['publicOk'] == true,
       comment = j['comment'] as String?,
       authorName = j['authorName'] as String?,
       updatedAt = _dt(j['updatedAt']);
@@ -934,8 +957,41 @@ class PublicDesigner {
 
   /// Server-reported presence (staging returns it on the public list).
   final bool online;
+
+  // ---- designer flow; every field is absent on older servers ----
+  /// BeSpoke rating: only from reviews of handed-over BeSpoke projects.
+  final double? rating;
+  final int? ratingCount;
+
+  /// Server-counted homes handed over on BeSpoke, and homes the studio shared.
+  final int homesOnPlatform;
+  final int sharedHomes;
+
+  /// Cost range of delivered homes; the server sends it only from 3 homes up.
+  final double? priceMin;
+  final double? priceMax;
+  final List<DesignerCheck> checks;
+  final DesignerFit? fit;
+
+  /// The shared home most like the customer's, for the search card.
+  final String? cardPhotoUrl;
+  final DesignerPage? page;
+  final List<ShowcaseProject> projects;
+
   PublicDesigner.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
+      rating = j['rating'] is num ? _num(j['rating']) : null,
+      ratingCount = j['ratingCount'] is num ? _int(j['ratingCount']) : null,
+      verified = j['verified'] == true,
+      homesOnPlatform = _int(j['homesOnPlatform']),
+      sharedHomes = _int(j['sharedHomes']),
+      priceMin = j['priceMin'] is num ? _num(j['priceMin']) : null,
+      priceMax = j['priceMax'] is num ? _num(j['priceMax']) : null,
+      checks = _list(j['checks'], DesignerCheck.fromJson),
+      fit = j['fit'] is Map ? DesignerFit.fromJson(Map<String, dynamic>.from(j['fit'])) : null,
+      cardPhotoUrl = _text(j['cardPhotoUrl']),
+      page = j['page'] is Map ? DesignerPage.fromJson(Map<String, dynamic>.from(j['page'])) : null,
+      projects = _list(j['projects'], ShowcaseProject.fromJson),
       online = j['online'] == true,
       name = projectLabel((j['name'] ?? '') as String),
       title = j['title'] as String?,
@@ -951,6 +1007,10 @@ class PublicDesigner {
       portfolioUrls = (j['portfolioUrls'] as List? ?? const [])
           .whereType<String>()
           .toList();
+
+  String get firstName => name.trim().split(' ').first;
+  /// The studio's identity and business are checked (KYC). Sent by the server.
+  final bool verified;
 }
 
 /// Public directory card / profile for a studio. `designers` is filled on
@@ -983,8 +1043,13 @@ class PublicStudio {
   final String? tagline;
   final String? accreditation;
 
+  /// BeSpoke has checked the studio's identity and business (KYC). False on
+  /// servers that don't send it: an unbacked badge is never shown.
+  final bool verified;
+
   PublicStudio.fromJson(Map<String, dynamic> j)
     : id = _int(j['id']),
+      verified = j['verified'] == true,
       rating = j['rating'] is num ? _num(j['rating']) : null,
       ratingCount = j['ratingCount'] is num ? _int(j['ratingCount']) : null,
       tagline = j['tagline'] as String?,
@@ -1203,4 +1268,335 @@ int? hexArgb(String? hex) {
   final h = hex?.replaceAll('#', '');
   final v = h == null || h.length != 6 ? null : int.tryParse(h, radix: 16);
   return v == null ? null : 0xFF000000 | v;
+}
+
+// ---- designer flow ------------------------------------------------------------
+
+List<String> _strings(dynamic v) => (v as List? ?? const []).whereType<String>().toList();
+
+/// A consultation time as the market's wall clock. The server sends ISO times
+/// carrying the market's offset; the digits are shown as sent, never shifted
+/// to the phone's zone, so "11:00" means 11:00 where the home is.
+DateTime? wallTime(dynamic v) {
+  if (v is! String) return null;
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})').firstMatch(v);
+  if (m == null) return null;
+  return DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), int.parse(m[4]!), int.parse(m[5]!));
+}
+
+/// The designer's own page document (`page` on the public designer).
+class DesignerPage {
+  final String? headline;
+  final String? coverUrl;
+  final String? quote;
+  final bool acceptingProjects;
+  final List<String> homeTypes;
+  final List<String> serviceAreas;
+  final List<String> brands;
+  final int? timelineMinDays;
+  final int? timelineMaxDays;
+
+  /// "2026-12": the month new work can start.
+  final String? availableFrom;
+  final List<DesignerFee> fees;
+  final List<ShowcasePhoto> portfolio;
+
+  DesignerPage.fromJson(Map<String, dynamic> j)
+    : headline = _text(j['headline']),
+      coverUrl = _text(j['coverUrl']),
+      quote = _text(j['quote']),
+      acceptingProjects = j['acceptingProjects'] != false,
+      homeTypes = _strings(j['homeTypes']),
+      serviceAreas = _strings(j['serviceAreas']),
+      brands = _strings(j['brands']),
+      timelineMinDays = j['timelineDays'] is Map && j['timelineDays']['min'] is num
+          ? _int(j['timelineDays']['min'])
+          : null,
+      timelineMaxDays = j['timelineDays'] is Map && j['timelineDays']['max'] is num
+          ? _int(j['timelineDays']['max'])
+          : null,
+      availableFrom = _text(j['availableFrom']),
+      fees = _list(j['fees'], DesignerFee.fromJson),
+      portfolio = _list(j['portfolio'], ShowcasePhoto.fromJson);
+}
+
+/// A designer-set fee (markets where designers price their own work).
+class DesignerFee {
+  final String name;
+  final String? label;
+  final double? price;
+  final String? description;
+  DesignerFee.fromJson(Map<String, dynamic> j)
+    : name = (j['name'] ?? '') as String,
+      label = _text(j['label']),
+      price = j['price'] is num ? _num(j['price']) : null,
+      description = _text(j['description']);
+}
+
+class ShowcasePhoto {
+  final String url;
+  final String? room;
+  final String? caption;
+  ShowcasePhoto.fromJson(Map<String, dynamic> j)
+    : url = (j['url'] ?? '') as String,
+      room = _text(j['room']),
+      caption = _text(j['caption']);
+}
+
+/// One line on "Checks on {designer}". DECLARED = submitted, not yet checked.
+class DesignerCheck {
+  final String label;
+  final String? detail;
+  final String status;
+  DesignerCheck.fromJson(Map<String, dynamic> j)
+    : label = (j['label'] ?? '') as String,
+      detail = _text(j['detail']),
+      status = (j['status'] ?? 'DECLARED') as String;
+
+  bool get verified => status == 'VERIFIED';
+}
+
+/// How a designer matches the customer's brief. NONE = no brief yet.
+class DesignerFit {
+  final String level;
+  final int likeYours;
+
+  /// For PARTIAL: the mismatch, written by the server.
+  final String? reason;
+  DesignerFit.fromJson(Map<String, dynamic> j)
+    : level = (j['level'] ?? 'NONE') as String,
+      likeYours = _int(j['likeYours']),
+      reason = _text(j['reason']);
+
+  bool get fits => level == 'FIT';
+  bool get partial => level == 'PARTIAL';
+}
+
+/// A past home on a designer's profile.
+class ShowcaseProject {
+  final int id;
+
+  /// STUDIO = shared by the studio, not checked. PLATFORM = handed over on BeSpoke.
+  final String source;
+  final String title;
+  final String? homeType;
+  final String? area;
+  final String? locality;
+  final String? society;
+  final String? city;
+  final double? costMin;
+  final double? costMax;
+  final int? durationDays;
+  final String? style;
+  final String? packageName;
+  final String? problem;
+  final String? did;
+  final String? result;
+  final List<String> brands;
+  final List<ShowcasePhoto> photos;
+  final String? coverUrl;
+  final int? designerId;
+  final String? designerName;
+
+  ShowcaseProject.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      source = (j['source'] ?? 'STUDIO') as String,
+      title = (j['title'] ?? '') as String,
+      homeType = _text(j['homeType']),
+      area = _text(j['area']),
+      locality = _text(j['locality']),
+      society = _text(j['society']),
+      city = _text(j['city']),
+      costMin = j['costMin'] is num ? _num(j['costMin']) : null,
+      costMax = j['costMax'] is num ? _num(j['costMax']) : null,
+      durationDays = j['durationDays'] is num ? _int(j['durationDays']) : null,
+      style = _text(j['style']),
+      packageName = _text(j['packageName']),
+      problem = _text(j['problem']),
+      did = _text(j['did']),
+      result = _text(j['result']),
+      brands = _strings(j['brands']),
+      photos = _list(j['photos'], ShowcasePhoto.fromJson),
+      coverUrl = _text(j['coverUrl']),
+      designerId = j['designerId'] is num ? _int(j['designerId']) : null,
+      designerName = _text(j['designerName']);
+
+  bool get onPlatform => source == 'PLATFORM';
+  String? get cover => coverUrl ?? photos.firstOrNull?.url;
+  List<String> get rooms => {for (final p in photos) ?p.room}.toList();
+}
+
+/// A published review of a handed-over BeSpoke project.
+class PublicReview {
+  final int stars;
+  final String? comment;
+  final String author;
+  final String? city;
+  final String? homeType;
+  final DateTime? at;
+  PublicReview.fromJson(Map<String, dynamic> j)
+    : stars = _int(j['stars']),
+      comment = _text(j['comment']),
+      author = (j['author'] ?? '') as String,
+      city = _text(j['city']),
+      homeType = _text(j['homeType']),
+      at = _dt(j['at']);
+}
+
+/// Search results. [legacy] = the server predates the designer flow, so cards
+/// carry no fit and booking is unavailable.
+class DesignerSearch {
+  /// "3BHK · Bengaluru · ₹12–14 L"; null when the customer has no brief.
+  final String? brief;
+  final List<PublicDesigner> designers;
+  final bool legacy;
+  const DesignerSearch(this.designers, {this.brief, this.legacy = false});
+  DesignerSearch.fromJson(Map<String, dynamic> j)
+    : brief = _text(j['brief']),
+      designers = _list(j['designers'], PublicDesigner.fromJson),
+      legacy = false;
+}
+
+class SlotDay {
+  final DateTime date;
+  final List<Slot> slots;
+  SlotDay.fromJson(Map<String, dynamic> j)
+    : date = wallTime('${j['date']}T00:00') ?? DateTime(2000),
+      slots = _list(j['slots'], Slot.fromJson);
+}
+
+class Slot {
+  /// Sent back to the server exactly as received.
+  final String at;
+  final bool taken;
+  Slot.fromJson(Map<String, dynamic> j)
+    : at = (j['at'] ?? '') as String,
+      taken = j['taken'] == true;
+
+  DateTime? get time => wallTime(at);
+}
+
+/// A booked first conversation with one designer.
+class Consultation {
+  final int id;
+  final int designerId;
+  final String designerName;
+  final String? designerAvatarUrl;
+  final String? studioName;
+
+  /// SITE_VISIT | VIDEO
+  final String format;
+
+  /// REQUESTED | CONFIRMED | DONE | DECLINED | CANCELLED
+  final String status;
+  final DateTime? slotAt;
+  final int durationMin;
+  final String? meetingUrl;
+
+  /// A different time suggested by the designer, awaiting the customer.
+  final DateTime? proposedAt;
+  final String? declineReason;
+  final String? address;
+  final ConsultationSummary? summary;
+
+  Consultation.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      designerId = _int(j['designerId']),
+      designerName = projectLabel((j['designerName'] ?? '') as String),
+      designerAvatarUrl = _text(j['designerAvatarUrl']),
+      studioName = _text(j['studioName']),
+      format = (j['format'] ?? 'VIDEO') as String,
+      status = (j['status'] ?? 'REQUESTED') as String,
+      slotAt = wallTime(j['slotAt']),
+      durationMin = j['durationMin'] is num ? _int(j['durationMin']) : 30,
+      meetingUrl = _text(j['meetingUrl']),
+      proposedAt = wallTime(j['proposedAt']),
+      declineReason = _text(j['declineReason']),
+      address = _text(j['address']),
+      summary = j['summary'] is Map
+          ? ConsultationSummary.fromJson(Map<String, dynamic>.from(j['summary']))
+          : null;
+
+  bool get isVisit => format == 'SITE_VISIT';
+  bool get requested => status == 'REQUESTED';
+  bool get confirmed => status == 'CONFIRMED';
+  bool get done => status == 'DONE';
+  bool get declined => status == 'DECLINED';
+  bool get active => requested || confirmed;
+  String get firstName => designerName.trim().split(' ').first;
+}
+
+/// What the designer wrote up after the conversation. Estimates are not binding.
+class ConsultationSummary {
+  final List<String> discussed;
+  final String? recommendation;
+  final String? fee;
+  final double? buildMin;
+  final double? buildMax;
+  final String? start;
+  final DateTime? sentAt;
+  ConsultationSummary.fromJson(Map<String, dynamic> j)
+    : discussed = _strings(j['discussed']),
+      recommendation = _text(j['recommendation']),
+      fee = _text(j['fee']),
+      buildMin = j['buildMin'] is num ? _num(j['buildMin']) : null,
+      buildMax = j['buildMax'] is num ? _num(j['buildMax']) : null,
+      start = _text(j['start']),
+      sentAt = _dt(j['sentAt']);
+}
+
+class Shortlist {
+  final int max;
+  final List<ShortlistEntry> entries;
+
+  /// The designer the project is already with, however it got there
+  /// (Choose, an older Connect, or BeSpoke routing). Null while undecided.
+  final int? assignedDesignerId;
+  final String? assignedStudioSlug;
+  Shortlist.fromJson(Map<String, dynamic> j)
+    : max = j['max'] is num ? _int(j['max']) : 3,
+      assignedDesignerId = j['assignedDesignerId'] is num ? _int(j['assignedDesignerId']) : null,
+      assignedStudioSlug = _text(j['assignedStudioSlug']),
+      entries = _list(j['entries'], ShortlistEntry.fromJson);
+
+  bool has(int designerId) => entries.any((e) => e.designer.id == designerId);
+  ShortlistEntry? of(int designerId) => entries.where((e) => e.designer.id == designerId).firstOrNull;
+  bool get full => entries.length >= max;
+  bool get decided => assignedDesignerId != null || assignedStudioSlug != null;
+}
+
+class ShortlistEntry {
+  final PublicDesigner designer;
+
+  /// SAVED | CALL_BOOKED | CALL_DONE | CHOSEN
+  final String status;
+  final Consultation? consultation;
+  ShortlistEntry.fromJson(Map<String, dynamic> j)
+    : designer = PublicDesigner.fromJson(
+        j['designer'] is Map ? Map<String, dynamic>.from(j['designer']) : const {},
+      ),
+      status = (j['status'] ?? 'SAVED') as String,
+      consultation = j['consultation'] is Map
+          ? Consultation.fromJson(Map<String, dynamic>.from(j['consultation']))
+          : null;
+
+  bool get chosen => status == 'CHOSEN';
+}
+
+/// A request to leave the chosen studio inside the market's cancellation
+/// window. REQUESTED is not yet COMPLETED, and a refund is a third fact.
+class AgreementCancellation {
+  final String status;
+  final DateTime? requestedAt;
+  final DateTime? completedAt;
+  final double? refundAmount;
+  final DateTime? refundedAt;
+  AgreementCancellation.fromJson(Map<String, dynamic> j)
+    : status = (j['status'] ?? 'REQUESTED') as String,
+      requestedAt = _dt(j['requestedAt']),
+      completedAt = _dt(j['completedAt']),
+      refundAmount = j['refundAmount'] is num ? _num(j['refundAmount']) : null,
+      refundedAt = _dt(j['refundedAt']);
+
+  bool get completed => status == 'COMPLETED';
 }

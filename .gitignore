@@ -43,3 +43,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# goldie store screenshots
+/goldie/out/
+/goldie/*.apk
+/goldie/goldie.design.json
+/.argent/*
+!/.argent/flows/

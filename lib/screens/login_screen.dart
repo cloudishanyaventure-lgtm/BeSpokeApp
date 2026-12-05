@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../main.dart';
+import '../market.dart';
 import '../theme.dart';
 import '../widgets/country_picker.dart';
 import '../widgets/native.dart';
@@ -20,8 +21,21 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _identifier = TextEditingController();
   final _code = TextEditingController();
-  bool _phone = true;
-  Country _country = countries.first;
+  // The market sets the default method (India: SMS, UK: email). Both stay
+  // one tap away, so a returning customer reaches the account they have.
+  bool _phone = marketCountry.value == 'IN';
+  Country _country = _countryFor(marketCountry.value);
+
+  static Country _countryFor(String market) =>
+      countries.firstWhere((c) => c.dial == (market == 'GB' ? '44' : '91'), orElse: () => countries.first);
+
+  void _setMarket(String code) {
+    if (_busy || code == marketCountry.value) return;
+    selectMarket(code);
+    final wantsPhone = code == 'IN';
+    if (wantsPhone != _phone) _changeMethod();
+    setState(() { _country = _countryFor(code); });
+  }
   bool _sent = false;
   bool _busy = false;
   String? _sentTo;
@@ -238,6 +252,20 @@ class _LoginScreenState extends State<LoginScreen> {
                       : 'Sign in with a one-time code sent to your email.',
                   style: bodyText(15),
                 ),
+                if (!_sent) ...[
+                  const SizedBox(height: 20),
+                  const MicroLabel('Where is your home?'),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 'IN', label: Text('India')),
+                      ButtonSegment(value: 'GB', label: Text('United Kingdom')),
+                    ],
+                    selected: {marketCountry.value},
+                    onSelectionChanged: (v) => _setMarket(v.first),
+                  ),
+                ],
                 const SizedBox(height: 28),
                 SectionCard(
                   padding: const EdgeInsets.all(20),

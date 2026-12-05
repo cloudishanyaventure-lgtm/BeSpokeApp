@@ -1,0 +1,26 @@
+executionPrerequisite: >-
+  App freshly launched with cleared data, on the onboarding screen.
+steps:
+  - echo: Staging test account (fixed OTP) so the signed-in screens have real project data
+  # The real number and code are not committed: replace the two placeholders
+  # below locally before running, and don't commit them.
+  - await: { visible: { text: I already have an account } }
+  - tap: { text: Sign in }
+  - await: { visible: { text: Send verification code } }
+  - echo: The phone number field has no label; it sits right of the +91 country button
+  - tap: { x: 0.625, y: 0.319 }
+  - echo: The first tap opens Google's "Choose a phone number" sheet; its close X sits top right
+  - await: { visible: { text: Choose a phone number }, timeout: 8000 }
+  - tap: { x: 0.886, y: 0.641 }
+  - await: { hidden: { text: Choose a phone number } }
+  - echo: Focus the phone field again (the sheet is only offered once)
+  - tap: { x: 0.625, y: 0.319 }
+  - wait: 1000
+  - tool: keyboard
+    args: { text: "<STAGING_PHONE>" }
+  - tap: { text: Send verification code }
+  - await: { visible: { text: Verify & continue } }
+  - wait: 800
+  - tool: keyboard
+    args: { text: "<STAGING_OTP>" }
+  - await: { visible: { text: MY DESIGNS }, timeout: 20000 }

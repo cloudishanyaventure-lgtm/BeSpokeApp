@@ -110,6 +110,43 @@ void main() {
     expect(seen['/api/site-visits'], '412');
   });
 
+  testWidgets('the review sheet asks before a review is shown publicly', (tester) async {
+    Map<String, dynamic>? sent;
+    Api.configureForTesting(
+      token: 't',
+      leadId: 412,
+      client: MockClient((r) async {
+        if (r.method == 'POST' && r.url.path == '/api/my/review') {
+          sent = jsonDecode(r.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode({'stars': 5, 'publicOk': true}), 200);
+        }
+        if (r.url.path == '/api/site-visits') return http.Response('{"message":"boom"}', 500);
+        final body = _fixtures[r.url.path];
+        return body == null ? http.Response('{}', 404) : http.Response(jsonEncode(body), 200);
+      }),
+    );
+    tester.view.physicalSize = const Size(1080, 12000);
+    tester.view.devicePixelRatio = 2.6;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(),
+      home: const MediaQuery(
+        data: MediaQueryData(disableAnimations: true, size: Size(415, 4600)),
+        child: Scaffold(body: ProjectsScreen()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4.6'));
+    await tester.pumpAndSettle();
+    expect(find.text('BeSpoke may show this review on the designer’s page'), findsOneWidget);
+    await tester.tap(find.byTooltip('5 stars'));
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save review'));
+    await tester.pumpAndSettle();
+    expect(sent, {'stars': 5, 'publicOk': true});
+  });
+
   test('visit completion ignores cancelled and guards zero', () {
     SiteVisit v(String s) => SiteVisit.fromJson({'id': 1, 'status': s});
     expect(visitCompletionPct([]), isNull);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'market.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/shell.dart';
 import 'theme.dart';
@@ -10,6 +11,7 @@ import 'widgets/widgets.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Api.init();
+  await initMarket();
   // Deliberately not awaited: picklists refresh silently, fallbacks cover
   // the gap (and every launch after the first while offline).
   Api.refreshOptions();

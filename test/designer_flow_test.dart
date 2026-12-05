@@ -1,0 +1,405 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:bespoke_customer/api.dart';
+import 'package:bespoke_customer/market.dart';
+import 'package:bespoke_customer/models.dart';
+import 'package:bespoke_customer/screens/consultation_screens.dart';
+import 'package:bespoke_customer/screens/designer_profile_screen.dart';
+import 'package:bespoke_customer/screens/designer_search_screen.dart';
+import 'package:bespoke_customer/screens/shortlist_screen.dart';
+import 'package:bespoke_customer/theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+// Shapes follow docs/DESIGNER_FLOW_API.md.
+PublicDesigner designer(Map<String, dynamic> extra) =>
+    PublicDesigner.fromJson({'id': 7, 'name': 'Ananya Rao', 'companyName': 'Studio Kaari', 'companySlug': 'kaari', ...extra});
+
+final _bare = designer({});
+final _full = designer({
+  'title': 'Principal designer',
+  'city': 'Bengaluru',
+  'yearsExperience': 11,
+  'rating': 4.8,
+  'ratingCount': 38,
+  'homesOnPlatform': 38,
+  'priceMin': 800000,
+  'priceMax': 1600000,
+  'checks': [
+    {'label': 'Identity', 'detail': 'Checked against PAN', 'status': 'VERIFIED'},
+    {'kind': 'MEMBERSHIP', 'label': 'IIID member', 'detail': 'Declared by the studio', 'status': 'DECLARED'},
+  ],
+  'fit': {'level': 'PARTIAL', 'reason': 'Ananya takes 2BHK homes and up · yours is a 1BHK'},
+  'page': {
+    'quote': 'I design for a Tuesday evening.',
+    'homeTypes': ['2BHK', '3BHK'],
+    'serviceAreas': ['Whitefield', 'HSR'],
+    'timelineDays': {'min': 45, 'max': 75},
+    'availableFrom': '2026-12',
+    'brands': ['Hettich'],
+  },
+  'projects': [
+    {'id': 1, 'source': 'STUDIO', 'title': 'Lakeside 3BHK', 'homeType': '3BHK', 'costMin': 1240000, 'durationDays': 58},
+  ],
+});
+
+Shortlist shortlist(Map<String, dynamic> j) => Shortlist.fromJson(j);
+
+Consultation booking(Map<String, dynamic> extra) => Consultation.fromJson({
+  'id': 3,
+  'designerId': 7,
+  'designerName': 'Ananya Rao',
+  'format': 'SITE_VISIT',
+  'status': 'REQUESTED',
+  'slotAt': '2026-12-03T11:00:00+05:30',
+  'durationMin': 60,
+  ...extra,
+});
+
+Future<void> pump(WidgetTester tester, Widget home) async {
+  tester.view.physicalSize = const Size(1080, 14000);
+  tester.view.devicePixelRatio = 2.6;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(
+    theme: buildTheme(),
+    home: MediaQuery(data: const MediaQueryData(disableAnimations: true, size: Size(415, 5300)), child: home),
+  ));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    setMarketForTesting('IN');
+    Api.configureForTesting(token: 't', leadId: 412, client: MockClient((r) async => http.Response('{}', 404)));
+  });
+  tearDown(() => Api.configureForTesting());
+
+  test('consultation times keep the market wall clock', () {
+    // 11:00 IST must read 11:00 on a phone in any zone.
+    expect(formatSlot(wallTime('2026-12-03T11:00:00+05:30')), 'Thu 3 Dec, 11:00');
+    expect(formatSlot(wallTime('2026-12-03T11:00:00Z')), 'Thu 3 Dec, 11:00');
+  });
+
+  test('register sends the chosen market', () async {
+    Map<String, dynamic>? body;
+    Api.configureForTesting(
+      client: MockClient((r) async {
+        body = jsonDecode(r.body) as Map<String, dynamic>;
+        return http.Response(jsonEncode({'token': 'x', 'user': {'id': 1, 'role': 'CUSTOMER', 'country': 'GB'}}), 200);
+      }),
+    );
+    setMarketForTesting('GB');
+    await Api.register(name: 'Emma', email: 'e@x.co', phone: '+447700900123', city: 'London', propertyType: 'FLAT', code: '1');
+    expect(body!['country'], 'GB');
+  });
+
+  test('the card trusts the server verified flag, not the checks list', () {
+    expect(designer({'checks': [{'label': 'Identity', 'status': 'VERIFIED'}]}).verified, isFalse);
+    expect(designer({'verified': true}).verified, isTrue);
+  });
+
+  test('market pack drives money and the cancellation rule', () {
+    expect(market.money(1234567), '₹12,34,567');
+    expect(market.moneyShort(1340000), '₹13.4 L');
+    expect(market.canCancel, isFalse);
+    setMarketForTesting('GB');
+    expect(market.money(7200), '£7,200');
+    expect(market.moneyShort(1340000), '£1,340,000');
+    expect(market.cancelDays, 14);
+    expect(market.formats.single.code, 'VIDEO');
+  });
+
+  group('profile', () {
+    testWidgets('a designer with nothing shared shows honest empty states', (tester) async {
+      await pump(tester, DesignerProfileScreen(designer: _bare, load: (_) async => _bare, loadShortlist: () async => null));
+      expect(find.text('No BeSpoke reviews yet'), findsNWidgets(2)); // trust line + reviews card
+      expect(find.text('No projects shared yet'), findsOneWidget);
+      expect(find.textContaining('Checked by BeSpoke'), findsNothing);
+      expect(find.byIcon(Icons.verified_outlined), findsNothing);
+      // No package prices published yet: the block is left out, not invented.
+      expect(find.text('BeSpoke packages'), findsNothing);
+      // Older server (no shortlist): today's direct Connect still works.
+      expect(find.text('Connect with Ananya'), findsOneWidget);
+    });
+
+    testWidgets('launch rules, poor fit and pending checks', (tester) async {
+      await pump(
+        tester,
+        DesignerProfileScreen(
+          designer: _full,
+          load: (_) async => _full,
+          loadShortlist: () async => shortlist({'max': 3, 'entries': []}),
+        ),
+      );
+      expect(find.text('11 years'), findsOneWidget);
+      expect(find.text('self-reported'), findsOneWidget);
+      expect(find.text('38 verified reviews'), findsNWidgets(2));
+      expect(find.text('Checked by BeSpoke: identity'), findsOneWidget); // declared check is not listed as done
+      expect(find.text('See who fits ›'), findsOneWidget);
+      expect(find.text('₹8 L–₹16 L · 38 on BeSpoke'), findsOneWidget);
+      expect(find.text('December 2026'), findsOneWidget);
+      expect(find.text('Shared by studio'), findsOneWidget);
+      expect(find.text('Book a site visit'), findsOneWidget);
+
+      await tester.tap(find.text('Checked by BeSpoke: identity'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 check done · 1 being checked'), findsOneWidget);
+      expect(find.text('Being checked'), findsOneWidget);
+    });
+
+    testWidgets('skeleton while loading, retry on failure', (tester) async {
+      final pending = Completer<PublicDesigner>();
+      var calls = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(),
+        home: DesignerProfileScreen(
+          designer: _bare,
+          load: (_) => ++calls == 1 ? pending.future : Future.value(_full),
+          loadShortlist: () async => null,
+        ),
+      ));
+      await tester.pump();
+      expect(find.byType(Skeleton), findsWidgets);
+      pending.completeError(ApiException('offline', 0));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load the full profile."), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('11 years'), findsOneWidget);
+    });
+
+    testWidgets('bottom bar follows the project state', (tester) async {
+      Future<void> show(Map<String, dynamic> list) =>
+          pump(tester, DesignerProfileScreen(key: UniqueKey(), designer: _bare, load: (_) async => _bare, loadShortlist: () async => shortlist(list)));
+
+      await show({'entries': [], 'assignedDesignerId': 7});
+      expect(find.text('Message your designer'), findsOneWidget);
+
+      await show({'entries': [], 'assignedDesignerId': 99, 'assignedStudioSlug': 'other'});
+      expect(find.byType(FlowBar), findsNothing);
+
+      await show({
+        'entries': [
+          {'designer': {'id': 7, 'name': 'Ananya Rao'}, 'status': 'CALL_BOOKED', 'consultation': {'id': 3, 'designerId': 7, 'status': 'REQUESTED'}},
+        ],
+      });
+      expect(find.text('View your booking'), findsOneWidget);
+      expect(find.text('Waiting for Ananya to confirm'), findsOneWidget);
+    });
+  });
+
+  group('search', () {
+    testWidgets('no brief, and the fourth save shows the server reason', (tester) async {
+      final result = DesignerSearch([_bare, designer({'id': 8, 'name': 'Priya Menon', 'fit': {'level': 'FIT', 'likeYours': 4}})]);
+      await pump(
+        tester,
+        DesignerSearchScreen(
+          load: () async => result,
+          loadShortlist: () async => shortlist({'max': 3, 'entries': []}),
+          save: (_) async => throw ApiException('Your shortlist already has 3 designers.', 409),
+        ),
+      );
+      expect(find.text('No brief yet · Start (2 min) ›'), findsOneWidget);
+      expect(find.text('✓ Fits your brief · Priya has shared 4 homes like yours'), findsOneWidget);
+      expect(find.text('→ Add your brief to see the fit'), findsOneWidget);
+      expect(find.text('New on BeSpoke'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Save to compare').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Your shortlist already has 3 designers.'), findsOneWidget);
+    });
+  });
+
+  group('booking', () {
+    testWidgets('requested is not confirmed', (tester) async {
+      final c = booking({});
+      await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
+      expect(find.text('Request sent'), findsOneWidget);
+      expect(find.textContaining('You’re booked'), findsNothing);
+      expect(find.text('Thu 3 Dec, 11:00'), findsOneWidget);
+    });
+
+    testWidgets('a proposed time can be accepted', (tester) async {
+      final c = booking({'proposedAt': '2026-12-04T15:00:00+05:30'});
+      Api.configureForTesting(
+        token: 't',
+        leadId: 412,
+        client: MockClient((r) async => r.url.path == '/api/my/consultations/3/proposal' && jsonDecode(r.body)['accept'] == true
+            ? http.Response(jsonEncode({'id': 3, 'designerId': 7, 'designerName': 'Ananya Rao', 'format': 'SITE_VISIT', 'status': 'CONFIRMED', 'slotAt': '2026-12-04T15:00:00+05:30', 'address': 'Flat 1204, Lakeside'}), 200)
+            : http.Response('{}', 404)),
+      );
+      await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
+      expect(find.text('Ananya suggests another time'), findsOneWidget);
+      expect(find.text('Fri 4 Dec, 15:00'), findsOneWidget);
+      await tester.tap(find.text('Accept this time'));
+      await tester.pumpAndSettle();
+      expect(find.text('You’re booked with Ananya'), findsOneWidget);
+      expect(find.textContaining('Flat 1204, Lakeside'), findsOneWidget);
+    });
+
+    testWidgets('done without a summary says so and still lets you decide', (tester) async {
+      final c = booking({'status': 'DONE'});
+      await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
+      expect(find.text('Ananya hasn’t sent the summary yet'), findsOneWidget);
+      expect(find.text('See your shortlist'), findsOneWidget);
+      expect(find.text('Ask BeSpoke a question'), findsOneWidget);
+    });
+
+    testWidgets('summary shows non-binding estimate', (tester) async {
+      final c = booking({
+        'status': 'DONE',
+        'summary': {'discussed': ['An open kitchen'], 'recommendation': 'Premium package', 'buildMin': 1340000, 'buildMax': 1480000, 'sentAt': '2026-12-03T10:00:00Z'},
+      });
+      await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
+      expect(find.text('Ananya’s summary'), findsOneWidget);
+      expect(find.text('₹13.4 L–₹14.8 L · not binding'), findsOneWidget);
+    });
+
+    testWidgets('a declined booking leads back to other designers', (tester) async {
+      final c = booking({'status': 'DECLINED', 'declineReason': 'Fully booked until March.'});
+      await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
+      expect(find.text('Ananya can’t take your project'), findsOneWidget);
+      expect(find.text('Fully booked until March.'), findsOneWidget);
+      expect(find.text('See designers who fit'), findsOneWidget);
+    });
+
+    testWidgets('a visit needs an address before it can be requested', (tester) async {
+      String? sent;
+      await pump(
+        tester,
+        BookConsultationScreen(
+          designer: _bare,
+          loadSlots: (_) async => [
+            SlotDay.fromJson({
+              'date': '2026-12-03',
+              'slots': [
+                {'at': '2026-12-03T11:00:00+05:30'},
+                {'at': '2026-12-03T12:30:00+05:30', 'taken': true},
+              ],
+            }),
+          ],
+          submit: ({required designerId, required format, required slotAt, address}) async {
+            sent = '$format|$slotAt|$address';
+            return booking({});
+          },
+        ),
+      );
+      expect(find.text('Shared with Ananya only after the visit is confirmed.'), findsOneWidget);
+      // A taken slot can't be picked.
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '12:30')).onSelected, isNull);
+      await tester.tap(find.text('11:00'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Request Thu 3 Dec, 11:00'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the full address for the visit.'), findsOneWidget);
+      expect(sent, isNull);
+      await tester.enterText(find.byType(TextField), 'Flat 1204, Lakeside Habitat, 560066');
+      await tester.tap(find.text('Request Thu 3 Dec, 11:00'));
+      await tester.pumpAndSettle();
+      expect(sent, 'SITE_VISIT|2026-12-03T11:00:00+05:30|Flat 1204, Lakeside Habitat, 560066');
+      expect(find.text('Request sent'), findsOneWidget);
+    });
+  });
+
+  group('shortlist', () {
+    final entries = [
+      {'designer': {'id': 7, 'name': 'Ananya Rao', 'fit': {'level': 'FIT', 'likeYours': 6}}, 'status': 'CALL_DONE'},
+      {'designer': {'id': 8, 'name': 'Priya Menon', 'fit': {'level': 'FIT', 'likeYours': 4}}, 'status': 'SAVED'},
+    ];
+
+    test('rows that are the same for everyone are hidden and named', () {
+      final rows = compareRows(shortlist({'entries': entries}).entries);
+      expect(rows.shown.map((r) => r.label), ['Fit']);
+      expect(rows.same.map((r) => r.label), containsAll(['Rating', 'Design fee']));
+    });
+
+    testWidgets('statuses, and choosing without a call', (tester) async {
+      int? chosen;
+      await pump(tester, ShortlistScreen(load: () async => shortlist({'max': 3, 'entries': entries}), choose: (id) async { chosen = id; }));
+      expect(find.text('Call done'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.textContaining('Same for every designer, so not shown:'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Choose a designer')).onPressed, isNull);
+
+      // Priya is only saved: no call needed to choose.
+      await tester.tap(find.text('Choose').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with Priya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Connecting is final'), findsOneWidget);
+      expect(chosen, isNull); // nothing moves until the confirm step
+    });
+  });
+
+  group('after choosing', () {
+    Journey journey(Map<String, dynamic> extra) => Journey.fromJson({
+      'company': {'name': 'Studio Kaari', 'city': 'London'},
+      'designer': {'name': 'Harriet Cole'},
+      'transferState': 'ACCEPTED',
+      ...extra,
+    });
+    final now = DateTime.utc(2026, 12, 1);
+    Future<void> show(WidgetTester tester, Journey j, {List<Quote> quotes = const []}) => pump(
+      tester,
+      WorkingWithScreen(key: UniqueKey(), loadJourney: () async => j, loadQuotes: () async => quotes, now: () => now),
+    );
+
+    testWidgets('India has no cancel link', (tester) async {
+      await show(tester, journey({}));
+      expect(find.text('You’re working with Harriet'), findsOneWidget);
+      expect(find.textContaining('Cancel ›'), findsNothing);
+      expect(find.text('Talk to BeSpoke support ›'), findsOneWidget);
+    });
+
+    testWidgets('UK shows the deadline, then each cancellation state', (tester) async {
+      setMarketForTesting('GB');
+      await show(tester, journey({'cancelUntil': '2026-12-04T12:00:00Z'}));
+      expect(find.text('YOU CAN CANCEL UNTIL'), findsOneWidget);
+      expect(find.text('Changed your mind? Cancel ›'), findsOneWidget);
+
+      // The deadline has passed: no cancel action.
+      await show(tester, journey({'cancelUntil': '2026-11-30T12:00:00Z'}));
+      expect(find.textContaining('The cancellation period ended on'), findsOneWidget);
+      expect(find.text('Changed your mind? Cancel ›'), findsNothing);
+
+      await show(tester, journey({'cancellation': {'status': 'REQUESTED', 'requestedAt': '2026-12-01T09:00:00Z'}}));
+      expect(find.text('Cancellation requested'), findsOneWidget);
+      expect(find.textContaining('Refund of'), findsNothing);
+
+      await show(tester, journey({
+        'cancellation': {'status': 'COMPLETED', 'completedAt': '2026-12-02T09:00:00Z', 'refundAmount': 880, 'refundedAt': '2026-12-03T09:00:00Z'},
+      }));
+      expect(find.text('Your agreement is cancelled'), findsOneWidget);
+      expect(find.textContaining('Refund of £880 sent on'), findsOneWidget);
+
+      // Any refund fact alone is enough to say a refund was sent.
+      await show(tester, journey({'cancellation': {'status': 'COMPLETED', 'refundAmount': 880}}));
+      expect(find.text('Refund of £880 sent.'), findsOneWidget);
+    });
+
+    testWidgets('a new quote without a change note is not shown as changed terms', (tester) async {
+      Quote quote(int v, String status) => Quote.fromJson({'id': v, 'version': v, 'title': 'Full home', 'status': status, 'total': 1});
+      await show(tester, journey({}), quotes: [quote(1, 'APPROVED'), quote(2, 'SENT')]);
+      expect(find.text('Harriet proposes changes'), findsNothing);
+    });
+
+    testWidgets('changed terms keep the current quote until accepted', (tester) async {
+      Quote quote(int v, String status, num total, [String? note]) => Quote.fromJson(
+        {'id': v, 'version': v, 'title': 'Full home', 'status': status, 'total': total, 'changeNote': note},
+      );
+      String? decided;
+      await show(tester, journey({}), quotes: [quote(1, 'APPROVED', 1340000), quote(2, 'SENT', 1410000, 'Adds the quartz countertop')]);
+      await tester.tap(find.text('Harriet proposes changes'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nothing changes unless you accept'), findsOneWidget);
+      expect(find.text('₹13,40,000'), findsOneWidget);
+      expect(find.text('₹14,10,000'), findsOneWidget);
+      expect(find.text('Adds the quartz countertop'), findsOneWidget);
+      expect(decided, isNull);
+    });
+  });
+}

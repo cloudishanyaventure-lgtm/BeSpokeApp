@@ -1,0 +1,8 @@
+steps:
+  - launch: in.bespokedesign.customer
+  - await: { visible: { text: Wardrobes & Kitchen }, timeout: 20000 }
+  - tap: { text: Wardrobes & Kitchen }
+  - await: { visible: { text: Search the edit }, timeout: 15000 }
+  - echo: Product photos load from the network
+  - wait: 3000
+  - await: { idle: true }

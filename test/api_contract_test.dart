@@ -340,6 +340,7 @@ void main() {
             'city': 'Delhi',
             'propertyType': 'APARTMENT',
             'phoneCode': '123456',
+            'country': 'IN',
           });
           return http.Response(
             jsonEncode({'token': 'registered', 'user': _user}),
