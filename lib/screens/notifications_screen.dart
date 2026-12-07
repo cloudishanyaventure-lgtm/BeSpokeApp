@@ -5,6 +5,8 @@ import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'brief_screen.dart';
 import 'chat_screen.dart';
+import 'consultation_screens.dart';
+import 'designer_search_screen.dart';
 import 'designs_screen.dart';
 import 'documents_screen.dart';
 import 'payments_screen.dart';
@@ -53,7 +55,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           context,
         ).showSnackBar(SnackBar(content: Text(userMessage(e))));
       } else {
-        setState(() { error = userMessage(e); });
+        setState(() {
+          error = userMessage(e);
+        });
       }
     }
   }
@@ -75,21 +79,34 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final project = Api.contexts.value
           .where((p) => p.leadId == leadId)
           .firstOrNull;
+      final booking = local
+          ? int.tryParse(
+              RegExp(r'^/my/consultations/(\d+)$').firstMatch(link.path)?[1] ??
+                  '',
+            )
+          : null;
+      // Designer-flow links may carry no leadId: they then open in the
+      // selected project, and a booking from another project shows its error.
+      final designerFlow =
+          local && (booking != null || link.path == '/my/designers');
       // A resource ID or the currently selected lead does not identify this update's project.
-      final canRoute = accountWide || project != null;
+      final canRoute = accountWide || project != null || designerFlow;
       if (project != null) await Api.selectProject(project);
       if (!mounted) return;
-      final page = switch (canRoute ? link?.path : null) {
-        '/my' || '/my/journey' => const ProjectsScreen(),
-        '/my/designs' || '/my/drawings' => const DesignsScreen(),
-        '/my/payments' => const PaymentsScreen(),
-        '/my/proposals' => const ProposalsScreen(),
-        '/my/messages' => const ChatScreen(),
-        '/my/requirements' => const BriefScreen(),
-        '/my/orders' => const OrdersScreen(),
-        '/my/workspace' => const DocumentsScreen(),
-        _ => null,
-      };
+      final page = booking != null && canRoute
+          ? BookingLinkScreen(id: booking)
+          : switch (canRoute ? link?.path : null) {
+              '/my/designers' => const DesignerSearchScreen(),
+              '/my' || '/my/journey' => const ProjectsScreen(),
+              '/my/designs' || '/my/drawings' => const DesignsScreen(),
+              '/my/payments' => const PaymentsScreen(),
+              '/my/proposals' => const ProposalsScreen(),
+              '/my/messages' => const ChatScreen(),
+              '/my/requirements' => const BriefScreen(),
+              '/my/orders' => const OrdersScreen(),
+              '/my/workspace' => const DocumentsScreen(),
+              _ => null,
+            };
       if (page == null) {
         // No in-app destination for this link — show the update itself.
         await showDialog<void>(

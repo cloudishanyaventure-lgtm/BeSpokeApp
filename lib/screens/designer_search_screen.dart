@@ -233,6 +233,8 @@ class _DesignerCard extends StatelessWidget {
                     BespokeRating(d),
                     if (verified) Text('✓ Checked by BeSpoke', style: bodyText(12.5, color: ink)),
                     if (start != null) Text('Can start ${formatMonth(start)}', style: bodyText(12.5)),
+                    if (presenceLine(d) case final presence?)
+                      Text(presence, style: bodyText(12.5, color: d.online ? good : inkMuted)),
                   ]),
                 ]),
               ),

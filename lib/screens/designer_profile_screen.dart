@@ -4,6 +4,8 @@ import '../api.dart';
 import '../market.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/film.dart';
+import '../widgets/native.dart';
 import '../widgets/widgets.dart';
 import 'brief_wizard_screen.dart';
 import 'chat_screen.dart';
@@ -11,6 +13,7 @@ import 'consultation_screens.dart';
 import 'curated_screens.dart';
 import 'designer_search_screen.dart';
 import 'discover_screens.dart';
+import 'knowledge_screens.dart';
 import 'live_connect.dart';
 import 'showcase_project_screen.dart';
 
@@ -123,6 +126,38 @@ class Skeleton extends StatelessWidget {
   return null;
 }
 
+/// "Online now" only when the server says so and the designer allows it;
+/// otherwise the measured reply time; otherwise nothing.
+String? presenceLine(PublicDesigner d) {
+  if (d.online) return 'Online now';
+  return switch (d.replyHours) {
+    null => null,
+    24 => 'Usually replies within a day',
+    final h => 'Usually replies within $h h',
+  };
+}
+
+/// Google's rating, always apart from BeSpoke's and labelled as Google's.
+class GoogleRatingLine extends StatelessWidget {
+  final GoogleRating google;
+  const GoogleRatingLine(this.google, {super.key});
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: google.url == null ? null : () => openExternal(context, google.url!),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          'Google ${google.rating.toStringAsFixed(1)} (${google.count})${google.url == null ? '' : ' ›'}',
+          style: bodyText(13.5, color: google.url == null ? ink : terraDeep, weight: FontWeight.w600),
+        ),
+        Text('Shown as Google shows it. Not part of the BeSpoke rating.', style: bodyText(12, color: inkFaint)),
+      ]),
+    ),
+  );
+}
+
 /// Rating once there is a reviewed BeSpoke handover; otherwise it says so.
 class BespokeRating extends StatelessWidget {
   final PublicDesigner d;
@@ -218,7 +253,8 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
     builder: (context, snap) {
       final d = snap.data ?? widget.designer;
       final loading = snap.connectionState != ConnectionState.done;
-      final cover = d.page?.coverUrl ?? d.cardPhotoUrl ?? d.portfolioUrls.firstOrNull;
+      final film = d.page?.film;
+      final cover = film?.posterUrl ?? d.page?.coverUrl ?? d.cardPhotoUrl ?? d.portfolioUrls.firstOrNull;
       final saved = _shortlist?.has(d.id) ?? false;
       return Scaffold(
         bottomNavigationBar: _bar(d),
@@ -234,7 +270,12 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
             expandedHeight: cover == null ? null : 260,
             flexibleSpace: cover == null
                 ? null
-                : FlexibleSpaceBar(background: Hero(tag: 'designer-${d.id}', child: netImage(cover))),
+                : FlexibleSpaceBar(
+                    background: Hero(
+                      tag: 'designer-${d.id}',
+                      child: film == null ? netImage(cover) : FilmPoster(film, fallbackPoster: cover),
+                    ),
+                  ),
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
@@ -298,6 +339,13 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
                 ),
               if (d.city != null) Text(' · ${d.city}', style: bodyText(13.5)),
             ]),
+            if (presenceLine(d) case final presence?) ...[
+              const SizedBox(height: 4),
+              Text(
+                presence,
+                style: bodyText(12.5, color: d.online ? good : inkFaint, weight: FontWeight.w600),
+              ),
+            ],
           ]),
         ),
       ]),
@@ -556,6 +604,7 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
           Text('See all ›', style: bodyText(13.5, color: terraDeep, weight: FontWeight.w600)),
         ]),
       ),
+    if (d.google != null) ...[const SizedBox(height: 10), GoogleRatingLine(d.google!)],
   ]);
 
   Widget _protection() {
@@ -828,6 +877,12 @@ class _ProjectCard extends StatelessWidget {
               child: Stack(fit: StackFit.expand, children: [
                 netImage(p.cover),
                 if (!p.onPlatform) const Positioned(left: 10, top: 10, child: PhotoLabel('Shared by studio')),
+                if (p.photos.map((x) => x.film).nonNulls.firstOrNull case final film?)
+                  Positioned(
+                    left: 10,
+                    bottom: 10,
+                    child: PhotoLabel(film.badge.isEmpty ? '▶ Film' : '▶ ${film.badge}'),
+                  ),
               ]),
             ),
           ),
@@ -863,7 +918,7 @@ class DesignerChecksScreen extends StatelessWidget {
               if (c.detail != null) Text(c.detail!, style: bodyText(13)),
             ]),
           ),
-          c.verified ? const FlowPill.good('✓ Checked') : const FlowPill.warn('Being checked'),
+          c.verified ? const FlowPill.good('✓ Checked') : FlowPill.warn(c.pendingLabel),
         ]),
       ),
     );
@@ -875,7 +930,7 @@ class DesignerChecksScreen extends StatelessWidget {
         Text(
           [
             '${done.length} ${done.length == 1 ? 'check' : 'checks'} done',
-            if (pending.isNotEmpty) '${pending.length} being checked',
+            if (pending.isNotEmpty) '${pending.length} not checked yet',
           ].join(' · '),
           style: bodyText(13.5),
         ),
@@ -883,7 +938,7 @@ class DesignerChecksScreen extends StatelessWidget {
         for (final c in done) row(c),
         if (pending.isNotEmpty) ...[
           const SizedBox(height: 10),
-          const MicroLabel('Declared by the studio, being checked'),
+          const MicroLabel('Declared by the studio, not checked yet'),
           const SizedBox(height: 10),
           for (final c in pending) row(c),
         ],
@@ -964,6 +1019,10 @@ class _DesignerReviewsScreenState extends State<DesignerReviewsScreen> {
             'Only homeowners with a finished BeSpoke project can leave a review, and only with their consent to publish.',
             style: bodyText(12, color: inkFaint),
           ),
+          if (widget.designer.google != null) ...[
+            const SizedBox(height: 18),
+            GoogleRatingLine(widget.designer.google!),
+          ],
         ]);
       },
     ),

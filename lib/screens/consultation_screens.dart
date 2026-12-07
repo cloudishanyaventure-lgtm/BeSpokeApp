@@ -265,6 +265,35 @@ class _Bullet extends StatelessWidget {
 
 // ---- status -------------------------------------------------------------------
 
+/// Opens a booking from just its id (notification links).
+class BookingLinkScreen extends StatefulWidget {
+  final int id;
+  final Future<Consultation> Function(int id)? load;
+  const BookingLinkScreen({super.key, required this.id, this.load});
+
+  @override
+  State<BookingLinkScreen> createState() => _BookingLinkScreenState();
+}
+
+class _BookingLinkScreenState extends State<BookingLinkScreen> {
+  late Future<Consultation> _future = _load();
+  Future<Consultation> _load() => (widget.load ?? Api.consultation)(widget.id);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Consultation>(
+    future: _future,
+    builder: (context, snap) {
+      if (snap.hasData) return BookingStatusScreen(consultation: snap.data!, load: widget.load);
+      return Scaffold(
+        appBar: AppBar(),
+        body: snap.hasError
+            ? ErrorView(userMessage(snap.error), onRetry: () => setState(() { _future = _load(); }))
+            : const LoadingView(),
+      );
+    },
+  );
+}
+
 /// One booking through its whole life: requested, confirmed (how to join),
 /// done (the designer's summary, or "not sent yet"), declined, cancelled.
 class BookingStatusScreen extends StatefulWidget {

@@ -7,6 +7,9 @@ import 'package:bespoke_customer/models.dart';
 import 'package:bespoke_customer/screens/consultation_screens.dart';
 import 'package:bespoke_customer/screens/designer_profile_screen.dart';
 import 'package:bespoke_customer/screens/designer_search_screen.dart';
+import 'package:bespoke_customer/screens/knowledge_screens.dart';
+import 'package:bespoke_customer/screens/showcase_project_screen.dart';
+import 'package:bespoke_customer/widgets/film.dart';
 import 'package:bespoke_customer/screens/shortlist_screen.dart';
 import 'package:bespoke_customer/theme.dart';
 import 'package:flutter/material.dart';
@@ -148,8 +151,10 @@ void main() {
 
       await tester.tap(find.text('Checked by BeSpoke: identity'));
       await tester.pumpAndSettle();
-      expect(find.text('1 check done · 1 being checked'), findsOneWidget);
-      expect(find.text('Being checked'), findsOneWidget);
+      expect(find.text('1 check done · 1 not checked yet'), findsOneWidget);
+      // A membership is the studio's own claim, not a certificate in review.
+      expect(find.text('Declared by the studio'), findsNWidgets(2)); // detail + pill
+      expect(find.text('Being checked'), findsNothing);
     });
 
     testWidgets('skeleton while loading, retry on failure', (tester) async {
@@ -191,6 +196,121 @@ void main() {
       expect(find.text('View your booking'), findsOneWidget);
       expect(find.text('Waiting for Ananya to confirm'), findsOneWidget);
     });
+  });
+
+  test('presence: online only when the server says so, else reply time, else nothing', () {
+    expect(presenceLine(designer({'online': true, 'replyHours': 4})), 'Online now');
+    expect(presenceLine(designer({'replyHours': 4})), 'Usually replies within 4 h');
+    expect(presenceLine(designer({'replyHours': 24})), 'Usually replies within a day');
+    expect(presenceLine(designer({})), isNull);
+  });
+
+  testWidgets('Google rating stands apart; a film leads the profile', (tester) async {
+    final d = designer({
+      'replyHours': 2,
+      'google': {'rating': 4.8, 'count': 63, 'url': 'https://maps.google.com/x'},
+      'page': {
+        'film': {'posterUrl': '/p.jpg', 'videoUrl': '/f.mp4', 'captionsUrl': '/f.vtt', 'seconds': 15},
+      },
+    });
+    await pump(tester, DesignerProfileScreen(designer: d, load: (_) async => d, loadShortlist: () async => null));
+    expect(find.text('Usually replies within 2 h'), findsOneWidget);
+    // No BeSpoke rating yet, and Google's is not used in its place.
+    expect(find.text('No BeSpoke reviews yet'), findsNWidgets(2));
+    expect(find.text('Google 4.8 (63) ›'), findsOneWidget);
+    expect(find.text('Shown as Google shows it. Not part of the BeSpoke rating.'), findsOneWidget);
+    expect(find.byType(FilmPoster), findsOneWidget);
+    expect(find.text('Film · 0:15 · CC'), findsOneWidget);
+  });
+
+  testWidgets('a past home with a before and after opens on the after photo', (tester) async {
+    final p = ShowcaseProject.fromJson({
+      'id': 31,
+      'title': 'Lakeside 3BHK',
+      'area': 1650,
+      'photos': [
+        {'url': '/k-before.jpg', 'room': 'Kitchen', 'stage': 'BEFORE'},
+        {'url': '/k-after.jpg', 'room': 'Kitchen', 'stage': 'AFTER'},
+        {'url': '/walk.jpg', 'room': 'Living room', 'videoUrl': '/walk.mp4'},
+      ],
+    });
+    await pump(tester, ShowcaseProjectScreen(project: p, load: (_) async => p));
+    expect(find.byType(BeforeAfter), findsOneWidget);
+    expect(find.text('AFTER'), findsOneWidget);
+    expect(find.text('BEFORE'), findsNothing);
+    await tester.tap(find.text('Show before'));
+    await tester.pumpAndSettle();
+    expect(find.text('BEFORE'), findsOneWidget);
+    expect(find.text('Show after'), findsOneWidget);
+    expect(find.byType(FilmPoster), findsOneWidget);
+    expect(find.text('1650 sq ft'), findsOneWidget);
+  });
+
+  group('knowledge centre', () {
+    final data = KnowledgeCentre.fromJson({
+      'categories': [
+        {
+          'slug': 'plywood',
+          'name': 'Plywood',
+          'brands': [
+            {
+              'name': 'Century Ply',
+              'note': 'BWP for wet areas',
+              'designerNotes': [
+                {'designerId': 7, 'designerName': 'Ananya Rao', 'note': 'Under every sink, no exceptions.'},
+              ],
+            },
+          ],
+        },
+      ],
+      'guides': [
+        {'slug': 'bwp-vs-mr', 'title': 'BWP vs MR plywood', 'summary': 'Where each belongs', 'readMinutes': 4, 'categorySlug': 'plywood'},
+      ],
+    });
+
+    testWidgets('brands carry designer quotes; search reloads; guides open', (tester) async {
+      final queries = <String?>[];
+      await pump(tester, KnowledgeCentreScreen(load: ({q}) async { queries.add(q); return data; }));
+      expect(find.text('“Under every sink, no exceptions.” — Ananya Rao'), findsOneWidget);
+      expect(find.text('4 min read'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'used by|\d+ designers|popular', caseSensitive: false)), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'hettich');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(queries.last, 'hettich');
+    });
+
+    testWidgets('a guide renders its markdown', (tester) async {
+      await pump(
+        tester,
+        GuideScreen(
+          guide: data.guides.single,
+          load: (_) async => Guide.fromJson({'slug': 'bwp-vs-mr', 'title': 'BWP vs MR plywood', 'body': '## Wet areas\n\nUse **BWP** under sinks.'}),
+        ),
+      );
+      expect(find.text('Wet areas'), findsOneWidget);
+      expect(find.textContaining('under sinks'), findsOneWidget);
+    });
+
+    test('an older server falls back to the Material Library brands', () async {
+      Api.configureForTesting(
+        client: MockClient((r) async => r.url.path == '/api/materials/categories'
+            ? http.Response(jsonEncode([
+                {'slug': 'hardware', 'name': 'Hardware', 'brands': [{'name': 'Hettich', 'note': 'Soft-close'}]},
+              ]), 200)
+            : http.Response('{}', 404)),
+      );
+      final k = await Api.knowledge();
+      expect(k.categories.single.brands.single.name, 'Hettich');
+      expect(k.guides, isEmpty);
+      expect((await Api.knowledge(q: 'nothing')).categories.single.brands, isEmpty);
+    });
+  });
+
+  testWidgets('a booking link opens the booking', (tester) async {
+    await pump(tester, BookingLinkScreen(id: 3, load: (_) async => booking({'status': 'CONFIRMED'})));
+    expect(find.text('You’re booked with Ananya'), findsOneWidget);
   });
 
   group('search', () {

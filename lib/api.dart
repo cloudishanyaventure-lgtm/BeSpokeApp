@@ -909,6 +909,37 @@ class Api {
     await _req('POST', '/api/my/cancel-agreement', body: {'reason': ?reason});
   }
 
+  /// Brands by category with designers' own notes, plus guides. Servers
+  /// without it (404) get the Material Library's brands and no guides.
+  static Future<KnowledgeCentre> knowledge({String? q}) async {
+    try {
+      return KnowledgeCentre.fromJson(
+        await _get(
+          Uri(
+            path: '/api/public/knowledge',
+            queryParameters: {'country': marketCountry.value, if (q != null && q.isNotEmpty) 'q': q},
+          ).toString(),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+      final needle = (q ?? '').toLowerCase();
+      return KnowledgeCentre([
+        for (final c in await materialCategories())
+          KnowledgeCategory.fromJson({
+            ...c,
+            'brands': [
+              for (final b in c['brands'] as List? ?? const [])
+                if (b is Map && (needle.isEmpty || '${b['name']} ${b['note'] ?? ''}'.toLowerCase().contains(needle))) b,
+            ],
+          }),
+      ], const []);
+    }
+  }
+
+  static Future<Guide> guide(String slug) async =>
+      Guide.fromJson(await _get('/api/public/guides/${Uri.encodeComponent(slug)}'));
+
   /// Online first, at most 30; only studios taking leads.
   static Future<List<PublicDesigner>> liveDesigners({String? q}) async =>
       (await _getList(

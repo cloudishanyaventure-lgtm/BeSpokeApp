@@ -983,6 +983,10 @@ class PublicDesigner {
       rating = j['rating'] is num ? _num(j['rating']) : null,
       ratingCount = j['ratingCount'] is num ? _int(j['ratingCount']) : null,
       verified = j['verified'] == true,
+      replyHours = j['replyHours'] is num ? _int(j['replyHours']) : null,
+      google = j['google'] is Map && j['google']['rating'] is num
+          ? GoogleRating.fromJson(Map<String, dynamic>.from(j['google']))
+          : null,
       homesOnPlatform = _int(j['homesOnPlatform']),
       sharedHomes = _int(j['sharedHomes']),
       priceMin = j['priceMin'] is num ? _num(j['priceMin']) : null,
@@ -1011,6 +1015,12 @@ class PublicDesigner {
   String get firstName => name.trim().split(' ').first;
   /// The studio's identity and business are checked (KYC). Sent by the server.
   final bool verified;
+
+  /// Measured from booking replies: 2, 4 or 24. Absent until there is enough data.
+  final int? replyHours;
+
+  /// The studio's Google rating, entered by BeSpoke. Never mixed with [rating].
+  final GoogleRating? google;
 }
 
 /// Public directory card / profile for a studio. `designers` is filled on
@@ -1301,8 +1311,12 @@ class DesignerPage {
   final List<DesignerFee> fees;
   final List<ShowcasePhoto> portfolio;
 
+  /// A short film of the designer's work; null when none (or `{}`).
+  final Film? film;
+
   DesignerPage.fromJson(Map<String, dynamic> j)
-    : headline = _text(j['headline']),
+    : film = j['film'] is Map ? Film.maybe(Map<String, dynamic>.from(j['film'])) : null,
+      headline = _text(j['headline']),
       coverUrl = _text(j['coverUrl']),
       quote = _text(j['quote']),
       acceptingProjects = j['acceptingProjects'] != false,
@@ -1334,26 +1348,83 @@ class DesignerFee {
 }
 
 class ShowcasePhoto {
+  /// The photo; for a film, its poster.
   final String url;
   final String? room;
   final String? caption;
+
+  /// BEFORE | AFTER | null. A pair is two photos with the same [room].
+  final String? stage;
+  final String? videoUrl;
+  final String? captionsUrl;
   ShowcasePhoto.fromJson(Map<String, dynamic> j)
     : url = (j['url'] ?? '') as String,
       room = _text(j['room']),
-      caption = _text(j['caption']);
+      caption = _text(j['caption']),
+      stage = _text(j['stage']),
+      videoUrl = _text(j['videoUrl']),
+      captionsUrl = _text(j['captionsUrl']);
+
+  bool get isBefore => stage == 'BEFORE';
+  bool get isAfter => stage == 'AFTER';
+  Film? get film => videoUrl == null ? null : Film(videoUrl: videoUrl!, posterUrl: url, captionsUrl: captionsUrl);
+}
+
+/// A short clip. Played only when tapped; captions on by default.
+class Film {
+  final String videoUrl;
+  final String? posterUrl;
+  final String? captionsUrl;
+  final int? seconds;
+  const Film({required this.videoUrl, this.posterUrl, this.captionsUrl, this.seconds});
+
+  static Film? maybe(Map<String, dynamic> j) {
+    final video = _text(j['videoUrl']);
+    return video == null
+        ? null
+        : Film(
+            videoUrl: video,
+            posterUrl: _text(j['posterUrl']),
+            captionsUrl: _text(j['captionsUrl']),
+            seconds: j['seconds'] is num ? _int(j['seconds']) : null,
+          );
+  }
+
+  /// "0:15 · CC"
+  String get badge => [
+    if (seconds != null) '0:${seconds!.toString().padLeft(2, '0')}',
+    if (captionsUrl != null) 'CC',
+  ].join(' · ');
+}
+
+class GoogleRating {
+  final double rating;
+  final int count;
+  final String? url;
+  GoogleRating.fromJson(Map<String, dynamic> j)
+    : rating = _num(j['rating']),
+      count = _int(j['count']),
+      url = _text(j['url']) ?? _text(j['profileUrl']);
 }
 
 /// One line on "Checks on {designer}". DECLARED = submitted, not yet checked.
 class DesignerCheck {
+  /// IDENTITY, BUSINESS, GST, MEMBERSHIP, or a certificate kind.
+  final String? kind;
   final String label;
   final String? detail;
   final String status;
   DesignerCheck.fromJson(Map<String, dynamic> j)
-    : label = (j['label'] ?? '') as String,
+    : kind = _text(j['kind']),
+      label = (j['label'] ?? '') as String,
       detail = _text(j['detail']),
       status = (j['status'] ?? 'DECLARED') as String;
 
   bool get verified => status == 'VERIFIED';
+
+  /// What an unverified check is called: a membership is the studio's own
+  /// claim; a certificate is waiting for BeSpoke.
+  String get pendingLabel => kind == 'MEMBERSHIP' ? 'Declared by the studio' : 'Being checked';
 }
 
 /// How a designer matches the customer's brief. NONE = no brief yet.
@@ -1403,7 +1474,8 @@ class ShowcaseProject {
       source = (j['source'] ?? 'STUDIO') as String,
       title = (j['title'] ?? '') as String,
       homeType = _text(j['homeType']),
-      area = _text(j['area']),
+      // The server sends a number (sq ft or m², per market); older data a string.
+      area = j['area'] is num ? '${(j['area'] as num).round()}' : _text(j['area']),
       locality = _text(j['locality']),
       society = _text(j['society']),
       city = _text(j['city']),
@@ -1599,4 +1671,72 @@ class AgreementCancellation {
       refundedAt = _dt(j['refundedAt']);
 
   bool get completed => status == 'COMPLETED';
+}
+
+// ---- knowledge centre -----------------------------------------------------------
+
+class KnowledgeCentre {
+  final List<KnowledgeCategory> categories;
+  final List<Guide> guides;
+  const KnowledgeCentre(this.categories, this.guides);
+  KnowledgeCentre.fromJson(Map<String, dynamic> j)
+    : categories = _list(j['categories'], KnowledgeCategory.fromJson),
+      guides = _list(j['guides'], Guide.fromJson);
+}
+
+class KnowledgeCategory {
+  final String slug;
+  final String name;
+  final String? imageUrl;
+  final List<KnowledgeBrand> brands;
+  KnowledgeCategory.fromJson(Map<String, dynamic> j)
+    : slug = (j['slug'] ?? '') as String,
+      name = (j['name'] ?? '') as String,
+      imageUrl = _text(j['imageUrl']),
+      brands = _list(j['brands'], KnowledgeBrand.fromJson);
+}
+
+class KnowledgeBrand {
+  final String name;
+  final String? note;
+  final String? imageUrl;
+  final List<DesignerNote> designerNotes;
+  KnowledgeBrand.fromJson(Map<String, dynamic> j)
+    : name = (j['name'] ?? '') as String,
+      note = _text(j['note']),
+      imageUrl = _text(j['imageUrl']),
+      designerNotes = _list(j['designerNotes'], DesignerNote.fromJson);
+}
+
+/// A designer's own reason for using a brand.
+class DesignerNote {
+  final int designerId;
+  final String designerName;
+  final String? avatarUrl;
+  final String note;
+  DesignerNote.fromJson(Map<String, dynamic> j)
+    : designerId = _int(j['designerId']),
+      designerName = projectLabel((j['designerName'] ?? '') as String),
+      avatarUrl = _text(j['avatarUrl']),
+      note = (j['note'] ?? '') as String;
+}
+
+class Guide {
+  final String slug;
+  final String title;
+  final String? summary;
+  final String? coverUrl;
+  final int? readMinutes;
+  final String? categorySlug;
+
+  /// Markdown; only on the single-guide call.
+  final String? body;
+  Guide.fromJson(Map<String, dynamic> j)
+    : slug = (j['slug'] ?? '') as String,
+      title = (j['title'] ?? '') as String,
+      summary = _text(j['summary']),
+      coverUrl = _text(j['coverUrl']),
+      readMinutes = j['readMinutes'] is num ? _int(j['readMinutes']) : null,
+      categorySlug = _text(j['categorySlug']),
+      body = _text(j['body']);
 }
