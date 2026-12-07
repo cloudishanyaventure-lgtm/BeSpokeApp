@@ -318,7 +318,7 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
   Widget _who(PublicDesigner d) {
     final line = fitLine(d);
     final noBrief = d.fit != null && !d.fit!.fits && !d.fit!.partial;
-    final verified = d.checks.where((c) => c.verified).map((c) => c.label.toLowerCase()).toList();
+    final verified = d.checks.where((c) => c.verified).map((c) => c.label).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         FlowAvatar(d.name, d.avatarUrl, radius: 28),
@@ -327,18 +327,16 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(d.name, style: display(24, height: 1.15)),
             const SizedBox(height: 4),
-            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-              if (d.title != null) Text('${d.title} · ', style: bodyText(13.5)),
-              if (d.companyName != null)
-                InkWell(
-                  onTap: d.companySlug == null ? null : () => openStudio(context, d.companySlug!),
-                  child: Text(
-                    d.companyName!,
-                    style: bodyText(13.5, color: d.companySlug == null ? inkMuted : terraDeep, weight: FontWeight.w600),
-                  ),
+            if ([d.title, d.city].nonNulls.isNotEmpty)
+              Text([d.title, d.city].nonNulls.join(' · '), style: bodyText(13.5)),
+            if (d.companyName != null)
+              InkWell(
+                onTap: d.companySlug == null ? null : () => openStudio(context, d.companySlug!),
+                child: Text(
+                  d.companySlug == null ? d.companyName! : '${d.companyName} ›',
+                  style: bodyText(13.5, color: d.companySlug == null ? inkMuted : terraDeep, weight: FontWeight.w600),
                 ),
-              if (d.city != null) Text(' · ${d.city}', style: bodyText(13.5)),
-            ]),
+              ),
             if (presenceLine(d) case final presence?) ...[
               const SizedBox(height: 4),
               Text(
@@ -351,7 +349,11 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
       ]),
       if (line != null) ...[
         const SizedBox(height: 14),
-        _Hook(line.text, good: line.good),
+        _Hook(
+          line.good ? line.text : '${line.text} See who fits ›',
+          good: line.good,
+          onTap: line.good ? null : () => _push(const DesignerSearchScreen()),
+        ),
       ] else if (noBrief) ...[
         const SizedBox(height: 14),
         _Hook(
@@ -378,7 +380,11 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                verified.isEmpty ? 'Checks in progress' : 'Checked by BeSpoke: ${verified.join(', ')}',
+                verified.isEmpty
+                    ? 'Checks in progress'
+                    : verified.length > 2
+                    ? 'Checked by BeSpoke · ${verified.length} checks'
+                    : 'Checked by BeSpoke · ${verified.join(' · ')}',
                 style: bodyText(13, color: ink, weight: FontWeight.w600),
               ),
             ),
@@ -437,27 +443,17 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
         ('Homes delivered', '${market.range(d.priceMin, d.priceMax)} · ${d.homesOnPlatform} on BeSpoke'),
       if (timeline != null) ('Timeline', timeline),
       if (p?.availableFrom != null) ('Can start', formatMonth(p!.availableFrom)),
+      if (p?.languages.isNotEmpty ?? false) ('Speaks', p!.languages.join(', ')),
     ];
-    final partial = d.fit?.partial ?? false;
-    if (rows.isEmpty && !partial) return const SizedBox.shrink();
+    // Styles and services are the designer's specialities (the v6 tags).
+    final tags = {...d.styles, ...?p?.services}.toList();
+    if (rows.isEmpty && tags.isEmpty) return const SizedBox.shrink();
     return _Section('Right for your home?', children: [
-      if (partial)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: SectionCard(
-            background: warnSoft,
-            padding: const EdgeInsets.all(14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(d.fit!.reason ?? 'Only partly matches your brief', style: bodyText(13.5, color: ink)),
-              const SizedBox(height: 6),
-              InkWell(
-                onTap: () => _push(const DesignerSearchScreen()),
-                child: Text('See who fits ›', style: bodyText(13.5, color: terraDeep, weight: FontWeight.w600)),
-              ),
-            ]),
-          ),
-        ),
       if (rows.isNotEmpty) _KeyValues(rows),
+      if (tags.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final t in tags) FlowPill(t)]),
+      ],
     ]);
   }
 
@@ -626,10 +622,14 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
   Widget _brands(PublicDesigner d) {
     final brands = d.page?.brands ?? const <String>[];
     return _Section(brands.isEmpty ? 'Materials and brands' : 'Brands ${d.firstName} trusts', children: [
-      if (brands.isNotEmpty)
+      for (final b in brands)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [for (final b in brands) Chip(label: Text(b))]),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(b, style: bodyText(14, color: ink, weight: FontWeight.w600)),
+            if (d.page?.brandNotes[b] case final note?)
+              Text('“$note”', style: bodyText(13.5, style: FontStyle.italic)),
+          ]),
         ),
       InkWell(
         onTap: () => _push(const KnowledgeCentreScreen()),
@@ -916,7 +916,8 @@ class DesignerChecksScreen extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(c.label, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-              if (c.detail != null) Text(c.detail!, style: bodyText(13)),
+              if (c.detail != null && !c.detail!.toLowerCase().contains(c.pendingLabel.toLowerCase()))
+                Text(c.detail!, style: bodyText(13)),
             ]),
           ),
           c.verified ? const FlowPill.good('✓ Checked') : FlowPill.warn(c.pendingLabel),

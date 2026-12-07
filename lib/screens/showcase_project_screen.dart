@@ -49,7 +49,8 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                 case final after?)
               (room, before.url, after.url),
       ];
-      final paired = {for (final pr in pairs) pr.$2};
+      // Both halves of a pair live in the slider; neither repeats below.
+      final paired = {for (final pr in pairs) ...[pr.$2, pr.$3]};
       final photos = all
           .where((x) => !paired.contains(x.url) && !x.isBefore)
           .toList();

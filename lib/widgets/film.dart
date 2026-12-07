@@ -130,6 +130,18 @@ class _FilmScreenState extends State<FilmScreen> {
   );
 }
 
+/// Shows the left [share] of the before photo.
+class BeforeClip extends CustomClipper<Rect> {
+  final double share;
+  const BeforeClip(this.share);
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, 0, size.width * share, size.height);
+
+  @override
+  bool shouldReclip(BeforeClip old) => old.share != share;
+}
+
 /// Before and after of one room. Opens on the after photo; drag the handle
 /// (or use the buttons, for screen readers) to reveal the before.
 class BeforeAfter extends StatefulWidget {
@@ -158,9 +170,9 @@ class _BeforeAfterState extends State<BeforeAfter> {
             borderRadius: cardRadius,
             child: Stack(fit: StackFit.expand, children: [
               netImage(widget.after),
-              ClipRect(
-                child: Align(alignment: Alignment.centerLeft, widthFactor: _split, child: netImage(widget.before)),
-              ),
+              // A clipper, not Align(widthFactor): inside a filled Stack the
+              // child is forced to full width and nothing gets clipped.
+              ClipRect(clipper: BeforeClip(_split), child: netImage(widget.before)),
               Positioned(
                 left: (box.maxWidth * _split - 16).clamp(0.0, box.maxWidth - 32),
                 top: 0,

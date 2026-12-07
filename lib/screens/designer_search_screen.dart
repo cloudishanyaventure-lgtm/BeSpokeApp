@@ -168,7 +168,8 @@ class _DesignerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final photo = d.cardPhotoUrl ?? d.page?.coverUrl ?? d.portfolioUrls.firstOrNull;
+    // Only the designer's own work: a studio-wide photo repeated on every card says nothing.
+    final photo = d.cardPhotoUrl ?? d.page?.coverUrl;
     final line = fitLine(d);
     final verified = d.verified;
     final start = d.page?.availableFrom;

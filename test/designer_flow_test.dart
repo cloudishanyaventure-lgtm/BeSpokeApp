@@ -143,18 +143,20 @@ void main() {
       expect(find.text('11 years'), findsOneWidget);
       expect(find.text('self-reported'), findsOneWidget);
       expect(find.text('38 verified reviews'), findsNWidgets(2));
-      expect(find.text('Checked by BeSpoke: identity'), findsOneWidget); // declared check is not listed as done
-      expect(find.text('See who fits ›'), findsOneWidget);
+      expect(find.text('Checked by BeSpoke · Identity'), findsOneWidget); // declared check is not listed as done
+      // The mismatch is said once, with the way out.
+      expect(find.text('Ananya takes 2BHK homes and up · yours is a 1BHK See who fits ›'), findsOneWidget);
+      expect(find.text('Right for your home?'), findsOneWidget);
       expect(find.text('₹8 L–₹16 L · 38 on BeSpoke'), findsOneWidget);
       expect(find.text('December 2026'), findsOneWidget);
       expect(find.text('Shared by studio'), findsOneWidget);
       expect(find.text('Book a site visit'), findsOneWidget);
 
-      await tester.tap(find.text('Checked by BeSpoke: identity'));
+      await tester.tap(find.text('Checked by BeSpoke · Identity'));
       await tester.pumpAndSettle();
       expect(find.text('1 check done · 1 not checked yet'), findsOneWidget);
       // A membership is the studio's own claim, not a certificate in review.
-      expect(find.text('Declared by the studio'), findsNWidgets(2)); // detail + pill
+      expect(find.text('Declared by the studio'), findsOneWidget); // pill only; the detail repeated it
       expect(find.text('Being checked'), findsNothing);
     });
 
@@ -224,6 +226,31 @@ void main() {
     expect(find.text('Film · 0:15 · CC'), findsOneWidget);
   });
 
+  testWidgets('brands carry the designer\'s reasons; specialities and languages show', (tester) async {
+    final d = designer({
+      'styles': ['Warm minimal'],
+      'page': {
+        'services': ['Modular kitchens'],
+        'languages': ['English', 'Kannada'],
+        'homeTypes': ['3BHK'],
+        'brands': ['Greenpanel'],
+        'brandNotes': [{'brand': 'Greenpanel', 'note': 'Smooth for painted shutters.'}],
+      },
+    });
+    await pump(tester, DesignerProfileScreen(designer: d, load: (_) async => d, loadShortlist: () async => null));
+    expect(find.text('Brands Ananya trusts'), findsOneWidget);
+    expect(find.text('“Smooth for painted shutters.”'), findsOneWidget);
+    expect(find.text('Warm minimal'), findsOneWidget);
+    expect(find.text('Modular kitchens'), findsOneWidget);
+    expect(find.text('English, Kannada'), findsOneWidget);
+  });
+
+  testWidgets('a search card never borrows the studio\'s photo', (tester) async {
+    final d = designer({'portfolioUrls': ['/studio.jpg']});
+    await pump(tester, DesignerSearchScreen(load: () async => DesignerSearch([d]), loadShortlist: () async => null));
+    expect(find.byType(Image), findsNothing);
+  });
+
   testWidgets('a past home with a before and after opens on the after photo', (tester) async {
     final p = ShowcaseProject.fromJson({
       'id': 31,
@@ -237,6 +264,14 @@ void main() {
     });
     await pump(tester, ShowcaseProjectScreen(project: p, load: (_) async => p));
     expect(find.byType(BeforeAfter), findsOneWidget);
+    // Opens on the after photo: none of the before is visible yet.
+    final clip = tester.widget<ClipRect>(find.byWidgetPredicate((w) => w is ClipRect && w.clipper is BeforeClip));
+    expect((clip.clipper! as BeforeClip).getClip(const Size(400, 300)).width, 0);
+    // The after photo isn't repeated outside the slider.
+    expect(
+      find.byWidgetPredicate((w) => w is Image && w.image is NetworkImage && (w.image as NetworkImage).url.endsWith('/k-after.jpg')),
+      findsOneWidget,
+    );
     expect(find.text('AFTER'), findsOneWidget);
     expect(find.text('BEFORE'), findsNothing);
     await tester.tap(find.text('Show before'));
@@ -254,6 +289,7 @@ void main() {
           'slug': 'plywood',
           'name': 'Plywood',
           'brands': [
+            {'name': 'Archidply'},
             {
               'name': 'Century Ply',
               'note': 'BWP for wet areas',
@@ -274,6 +310,10 @@ void main() {
       await pump(tester, KnowledgeCentreScreen(load: ({q}) async { queries.add(q); return data; }));
       expect(find.text('“Under every sink, no exceptions.” — Ananya Rao'), findsOneWidget);
       expect(find.text('4 min read'), findsOneWidget);
+      // Guides come before the list; a brand with a reason before a bare name.
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(top('BWP vs MR plywood'), lessThan(top('Century Ply')));
+      expect(top('Century Ply'), lessThan(top('Archidply')));
       expect(find.textContaining(RegExp(r'used by|\d+ designers|popular', caseSensitive: false)), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'hettich');

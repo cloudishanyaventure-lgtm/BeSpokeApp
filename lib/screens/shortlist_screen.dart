@@ -139,7 +139,7 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
       final list = snap.data;
       if (list != null && list.decided) return const WorkingWithScreen();
       final entries = list?.entries ?? const <ShortlistEntry>[];
-      final picked = entries.where((e) => e.designer.id == _pick).firstOrNull;
+      final picked = entries.length == 1 ? entries.single : entries.where((e) => e.designer.id == _pick).firstOrNull;
       return Scaffold(
         appBar: AppBar(),
         bottomNavigationBar: entries.isEmpty
@@ -201,7 +201,7 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
               child: _Column(
                 single: entries.length == 1,
                 e,
-                picked: _pick == e.designer.id,
+                picked: _pick == e.designer.id || entries.length == 1,
                 onPick: () => setState(() { _pick = _pick == e.designer.id ? null : e.designer.id; }),
                 onOpen: () => _push(DesignerProfileScreen(designer: e.designer)),
                 onBooking: e.consultation == null ? null : () => _push(BookingStatusScreen(consultation: e.consultation!)),
@@ -305,7 +305,8 @@ class _Column extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = e.designer;
-    final photo = d.cardPhotoUrl ?? d.page?.coverUrl ?? d.portfolioUrls.firstOrNull;
+    // Only the designer's own work: a studio-wide photo repeated on every card says nothing.
+    final photo = d.cardPhotoUrl ?? d.page?.coverUrl;
     return Column(children: [
       InkWell(
         onTap: onOpen,

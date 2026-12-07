@@ -90,28 +90,41 @@ class _KnowledgeCentreScreenState extends State<KnowledgeCentreScreen> {
                   ...k.guides.where((g) => g.categorySlug == current.slug),
                   ...k.guides.where((g) => g.categorySlug != current.slug),
                 ];
+          // Brands someone has a reason for lead; the rest keep their order.
+          // (A real reason first, not a ranking: no counts are shown.)
+          bool said(KnowledgeBrand b) => b.designerNotes.isNotEmpty || b.note != null;
+          final brands = current == null
+              ? const <KnowledgeBrand>[]
+              : [...current.brands.where(said), ...current.brands.where((b) => !said(b))];
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (guides.isNotEmpty) ...[
+              Text('Guides and ideas', style: display(19)),
+              const SizedBox(height: 12),
+              for (final g in guides) _GuideCard(g, onTap: () => _push(GuideScreen(guide: g))),
+              const SizedBox(height: 18),
+            ],
             if (current != null) ...[
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final c in categories)
-                  ChoiceChip(
-                    label: Text(c.name),
-                    selected: c == current,
-                    onSelected: (_) => setState(() { _slug = c.slug; }),
-                  ),
-              ]),
+              // One scrolling row: fourteen materials wrapped would fill the screen.
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final c in categories)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(c.name),
+                        selected: c == current,
+                        onSelected: (_) => setState(() { _slug = c.slug; }),
+                      ),
+                    ),
+                ]),
+              ),
               const SizedBox(height: 16),
-              for (final b in current.brands) _BrandCard(b, onDesigner: (n) => _push(_designerFor(n))),
+              for (final b in brands) _BrandCard(b, onDesigner: (n) => _push(_designerFor(n))),
               OutlineButton(
                 label: 'See ${current.name} in the Material Library',
                 onPressed: () => _push(MaterialListScreen(slug: current.slug, name: current.name)),
               ),
-            ],
-            if (guides.isNotEmpty) ...[
-              const SizedBox(height: 26),
-              Text('Guides and ideas', style: display(19)),
-              const SizedBox(height: 12),
-              for (final g in guides) _GuideCard(g, onTap: () => _push(GuideScreen(guide: g))),
             ],
           ]);
         },
@@ -133,7 +146,10 @@ class _BrandCard extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: SectionCard(
-      padding: const EdgeInsets.all(14),
+      // A name on its own needs a row, not a card's worth of space.
+      padding: b.note == null && b.designerNotes.isEmpty && b.imageUrl == null
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+          : const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (b.imageUrl != null) ...[

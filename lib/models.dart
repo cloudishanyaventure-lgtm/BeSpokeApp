@@ -1310,6 +1310,11 @@ class DesignerPage {
   final String? availableFrom;
   final List<DesignerFee> fees;
   final List<ShowcasePhoto> portfolio;
+  final List<String> languages;
+  final List<String> services;
+
+  /// The designer's own reason per brand, by brand name.
+  final Map<String, String> brandNotes;
 
   /// A short film of the designer's work; null when none (or `{}`).
   final Film? film;
@@ -1331,6 +1336,12 @@ class DesignerPage {
           : null,
       availableFrom = _text(j['availableFrom']),
       fees = _list(j['fees'], DesignerFee.fromJson),
+      languages = _strings(j['languages']),
+      services = _strings(j['services']),
+      brandNotes = {
+        for (final n in j['brandNotes'] as List? ?? const [])
+          if (n is Map && n['brand'] is String && _text(n['note']) != null) n['brand'] as String: _text(n['note'])!,
+      },
       portfolio = _list(j['portfolio'], ShowcasePhoto.fromJson);
 }
 
