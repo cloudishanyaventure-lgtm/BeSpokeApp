@@ -4,7 +4,8 @@ import 'package:video_player/video_player.dart';
 
 import '../api.dart';
 import '../models.dart';
-import '../screens/discover_screens.dart' show PhotoLabel, netImage;
+import '../screens/designer_profile_screen.dart' show OutlineButtonRow, PhotoBadge;
+import '../screens/discover_screens.dart' show netImage;
 import '../theme.dart';
 
 /// A film's poster with a play button. Nothing loads or plays until tapped
@@ -29,7 +30,7 @@ class FilmPoster extends StatelessWidget {
             child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
           ),
         ),
-        if (film.badge.isNotEmpty) Positioned(left: 12, bottom: 12, child: PhotoLabel('Film · ${film.badge}')),
+        Positioned(left: 14, bottom: 14, child: PhotoBadge(film.badge.isEmpty ? 'Film' : 'Film · ${film.badge}', play: true)),
       ]),
     ),
   );
@@ -148,7 +149,10 @@ class BeforeAfter extends StatefulWidget {
   final String before;
   final String after;
   final String? room;
-  const BeforeAfter({super.key, required this.before, required this.after, this.room});
+
+  /// Edge to edge at the top of a page: square corners, no side margin.
+  final bool fullBleed;
+  const BeforeAfter({super.key, required this.before, required this.after, this.room, this.fullBleed = false});
 
   @override
   State<BeforeAfter> createState() => _BeforeAfterState();
@@ -167,7 +171,7 @@ class _BeforeAfterState extends State<BeforeAfter> {
           onHorizontalDragUpdate: (d) =>
               setState(() { _split = (_split + d.delta.dx / box.maxWidth).clamp(0.0, 1.0); }),
           child: ClipRRect(
-            borderRadius: cardRadius,
+            borderRadius: widget.fullBleed ? BorderRadius.zero : cardRadius,
             child: Stack(fit: StackFit.expand, children: [
               netImage(widget.after),
               // A clipper, not Align(widthFactor): inside a filled Stack the
@@ -187,20 +191,27 @@ class _BeforeAfterState extends State<BeforeAfter> {
                   Expanded(child: Container(width: 2, color: Colors.white)),
                 ]),
               ),
-              if (_split > 0.15) const Positioned(left: 10, top: 10, child: PhotoLabel('BEFORE')),
-              if (_split < 0.85) const Positioned(right: 10, top: 10, child: PhotoLabel('AFTER')),
+              if (_split > 0.15) const Positioned(left: 14, bottom: 14, child: PhotoBadge('BEFORE')),
+              if (_split < 0.85) const Positioned(right: 14, bottom: 14, child: PhotoBadge('AFTER')),
             ]),
           ),
         ),
       ),
     ),
-    Row(children: [
-      if (widget.room != null) Expanded(child: Text(widget.room!, style: bodyText(13.5, color: ink, weight: FontWeight.w600))),
-      if (widget.room == null) const Spacer(),
-      TextButton(
-        onPressed: () => setState(() { _split = _split < 0.5 ? 1 : 0; }),
-        child: Text(_split < 0.5 ? 'Show before' : 'Show after'),
-      ),
-    ]),
+    Padding(
+      padding: EdgeInsets.fromLTRB(widget.fullBleed ? 20 : 0, 10, widget.fullBleed ? 20 : 0, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (widget.room != null) ...[
+          Text(widget.room!, style: bodyText(13.5, color: ink, weight: FontWeight.w600)),
+          const SizedBox(height: 8),
+        ],
+        OutlineButtonRow(
+          'Show before',
+          _split >= 0.5 ? null : () => setState(() { _split = 1; }),
+          'Show after',
+          _split < 0.5 ? null : () => setState(() { _split = 0; }),
+        ),
+      ]),
+    ),
   ]);
 }

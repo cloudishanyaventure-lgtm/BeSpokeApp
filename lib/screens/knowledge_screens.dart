@@ -48,20 +48,26 @@ class _KnowledgeCentreScreenState extends State<KnowledgeCentreScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Knowledge Centre')),
-    body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-      Text('Brands our designers prefer', style: display(24, height: 1.2)),
-      const SizedBox(height: 6),
-      Text('The same guide on every profile. Pick a material to see the brands, and why designers use them.',
-          style: bodyText(13.5)),
-      const SizedBox(height: 14),
+    appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
+    body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
+      const FlowHeader(
+        'Brands our designers trust',
+        kicker: 'Knowledge Centre',
+        sub: 'Pick a material to see the brands, and why designers use them.',
+      ),
+      const SizedBox(height: 16),
       TextField(
         controller: _search,
         onChanged: _onSearch,
         textInputAction: TextInputAction.search,
+        style: bodyText(15.5, color: ink),
         decoration: const InputDecoration(
           hintText: 'Search brands, materials or guides',
-          prefixIcon: Icon(Icons.search_rounded),
+          prefixIcon: Icon(Icons.search_rounded, color: inkFaint),
+          contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          border: OutlineInputBorder(borderRadius: pillRadius, borderSide: hairline),
+          enabledBorder: OutlineInputBorder(borderRadius: pillRadius, borderSide: hairline),
+          focusedBorder: OutlineInputBorder(borderRadius: pillRadius, borderSide: BorderSide(color: terra)),
         ),
       ),
       const SizedBox(height: 16),
@@ -97,33 +103,49 @@ class _KnowledgeCentreScreenState extends State<KnowledgeCentreScreen> {
               ? const <KnowledgeBrand>[]
               : [...current.brands.where(said), ...current.brands.where((b) => !said(b))];
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (guides.isNotEmpty) ...[
-              Text('Guides and ideas', style: display(19)),
-              const SizedBox(height: 12),
-              for (final g in guides) _GuideCard(g, onTap: () => _push(GuideScreen(guide: g))),
-              const SizedBox(height: 18),
-            ],
             if (current != null) ...[
               // One scrolling row: fourteen materials wrapped would fill the screen.
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
                 child: Row(children: [
                   for (final c in categories)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(c.name),
-                        selected: c == current,
-                        onSelected: (_) => setState(() { _slug = c.slug; }),
-                      ),
+                      child: FlowChip(c.name, selected: c == current, onTap: () => setState(() { _slug = c.slug; })),
                     ),
                 ]),
               ),
               const SizedBox(height: 16),
-              for (final b in brands) _BrandCard(b, onDesigner: (n) => _push(_designerFor(n))),
+              SectionCard(
+                padding: EdgeInsets.zero,
+                child: Column(children: [
+                  for (final (i, b) in brands.indexed)
+                    DecoratedBox(
+                      decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
+                      child: _BrandCard(b, onDesigner: (n) => _push(_designerFor(n))),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 12),
               OutlineButton(
                 label: 'See ${current.name} in the Material Library',
                 onPressed: () => _push(MaterialListScreen(slug: current.slug, name: current.name)),
+              ),
+            ],
+            if (guides.isNotEmpty) ...[
+              const SizedBox(height: 26),
+              Text('Guides and ideas', style: display(22, height: 1.25)),
+              const SizedBox(height: 14),
+              // Two columns that grow with the text, so large fonts never clip.
+              LayoutBuilder(
+                builder: (context, box) => Wrap(spacing: 14, runSpacing: 18, children: [
+                  for (final g in guides)
+                    SizedBox(
+                      width: (box.maxWidth - 14) / 2,
+                      child: _GuideCard(g, onTap: () => _push(GuideScreen(guide: g))),
+                    ),
+                ]),
               ),
             ],
           ]);
@@ -144,13 +166,11 @@ class _BrandCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: SectionCard(
-      // A name on its own needs a row, not a card's worth of space.
-      padding: b.note == null && b.designerNotes.isEmpty && b.imageUrl == null
-          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
-          : const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    // A name on its own needs a row, not a card's worth of space.
+    padding: b.note == null && b.designerNotes.isEmpty && b.imageUrl == null
+        ? const EdgeInsets.symmetric(horizontal: 18, vertical: 12)
+        : const EdgeInsets.fromLTRB(18, 16, 18, 16),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (b.imageUrl != null) ...[
             ClipRRect(
@@ -161,8 +181,8 @@ class _BrandCard extends StatelessWidget {
           ],
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(b.name, style: display(16)),
-              if (b.note != null) Text(b.note!, style: bodyText(13.5)),
+              Text(b.name, style: bodyText(16, color: ink, weight: FontWeight.w700)),
+              if (b.note != null) Text(b.note!, style: bodyText(14)),
             ]),
           ),
         ]),
@@ -176,15 +196,14 @@ class _BrandCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text.rich(TextSpan(children: [
-                    TextSpan(text: '“${n.note}” ', style: bodyText(13.5, color: ink, style: FontStyle.italic)),
-                    TextSpan(text: '— ${n.designerName}', style: bodyText(13, color: terraDeep, weight: FontWeight.w600)),
+                    TextSpan(text: '“${n.note}” ', style: bodyText(15, color: ink, style: FontStyle.italic, height: 1.5)),
+                    TextSpan(text: n.designerName, style: bodyText(14, color: inkFaint)),
                   ])),
                 ),
               ]),
             ),
           ),
-      ]),
-    ),
+    ]),
   );
 }
 
@@ -194,25 +213,15 @@ class _GuideCard extends StatelessWidget {
   const _GuideCard(this.g, {required this.onTap});
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: SectionCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(12),
-      child: Row(children: [
-        if (g.coverUrl != null) ...[
-          ClipRRect(borderRadius: cardRadius, child: SizedBox(width: 72, height: 72, child: netImage(g.coverUrl))),
-          const SizedBox(width: 12),
-        ],
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(g.title, style: display(15.5)),
-            if (g.summary != null) Text(g.summary!, maxLines: 2, overflow: TextOverflow.ellipsis, style: bodyText(13)),
-            if (g.readMinutes != null) Text('${g.readMinutes} min read', style: bodyText(12, color: inkFaint)),
-          ]),
-        ),
-      ]),
-    ),
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: cardRadius,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ClipRRect(borderRadius: cardRadius, child: AspectRatio(aspectRatio: 1.5, child: netImage(g.coverUrl))),
+      const SizedBox(height: 8),
+      Text(g.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: bodyText(15, color: ink, weight: FontWeight.w700, height: 1.35)),
+      if (g.readMinutes != null) Text('${g.readMinutes} min read', style: bodyText(13.5, color: inkFaint)),
+    ]),
   );
 }
 

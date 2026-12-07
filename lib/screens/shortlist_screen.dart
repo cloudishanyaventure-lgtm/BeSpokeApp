@@ -109,17 +109,6 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
     ));
   }
 
-  Future<void> _remove(ShortlistEntry e) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await Api.unsaveDesigner(e.designer.id);
-      if (_pick == e.designer.id) _pick = null;
-    } catch (err) {
-      messenger.showSnackBar(SnackBar(content: Text(userMessage(err))));
-    }
-    _reload();
-  }
-
   @override
   Widget build(BuildContext context) => FutureBuilder<Shortlist?>(
     future: _future,
@@ -141,15 +130,15 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
       final entries = list?.entries ?? const <ShortlistEntry>[];
       final picked = entries.length == 1 ? entries.single : entries.where((e) => e.designer.id == _pick).firstOrNull;
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
         bottomNavigationBar: entries.isEmpty
             ? null
             : FlowBar(
-                note: entries.length > 1
-                    ? 'We let the others know politely. You confirm on the next step.'
-                    : 'You confirm on the next step.',
-                child: PrimaryButton(
+                child: FlowCta(
                   label: picked == null ? 'Choose a designer' : 'Continue with ${picked.designer.firstName}',
+                  sub: entries.length > 1
+                      ? 'We let the others know politely. You confirm next.'
+                      : 'You confirm on the next step.',
                   onPressed: picked == null ? null : () => _continue(picked, entries),
                 ),
               ),
@@ -164,19 +153,16 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
                   onPressed: () => _push(const DesignerSearchScreen()),
                 ),
               )
-            : ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
-                const MicroLabel('Your shortlist'),
-                const SizedBox(height: 6),
-                Text(
+            : ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 32), children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: FlowHeader(
                   entries.length == 1 ? 'Your shortlisted designer' : 'Compare your ${entries.length} designers',
-                  style: display(24, height: 1.2),
+                  kicker: 'Your shortlist',
+                  sub: 'Your shortlist holds up to ${list!.max} designers at a time. The heart saves; booking a call moves them along.',
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'Up to ${list!.max} designers at a time for this project. You can choose anyone, with or without a call.',
-                  style: bodyText(13.5),
-                ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
                 _table(entries),
                 if (entries.length < list.max) ...[
                   const SizedBox(height: 14),
@@ -192,51 +178,62 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
     final cancelled = _pick == null
         ? const <ShortlistEntry>[]
         : entries.where((e) => e.designer.id != _pick && (e.consultation?.active ?? false)).toList();
+    const labelWidth = 78.0;
+    Widget cell(Widget child, {bool first = false}) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
+      decoration: BoxDecoration(border: first ? null : const Border(left: hairline)),
+      child: child,
+    );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final e in entries)
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: _Column(
-                single: entries.length == 1,
-                e,
-                picked: _pick == e.designer.id || entries.length == 1,
-                onPick: () => setState(() { _pick = _pick == e.designer.id ? null : e.designer.id; }),
-                onOpen: () => _push(DesignerProfileScreen(designer: e.designer)),
-                onBooking: e.consultation == null ? null : () => _push(BookingStatusScreen(consultation: e.consultation!)),
-                onRemove: () => _remove(e),
-              ),
-            ),
-          ),
-      ]),
-      const SizedBox(height: 14),
-      for (final r in rows.shown) ...[
-        const Divider(height: 1, color: line),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            MicroLabel(r.label),
-            const SizedBox(height: 4),
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (final v in r.values)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(v, style: bodyText(13, color: ink, weight: FontWeight.w600, height: 1.3)),
+      SectionCard(
+        padding: EdgeInsets.zero,
+        child: Column(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SizedBox(width: labelWidth),
+            for (final e in entries)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 10, 4, 10),
+                  child: _Column(
+                    e,
+                    picked: _pick == e.designer.id || entries.length == 1,
+                    onPick: () => setState(() { _pick = _pick == e.designer.id ? null : e.designer.id; }),
+                    onOpen: () => _push(DesignerProfileScreen(designer: e.designer)),
+                    onBooking: e.consultation == null ? null : () => _push(BookingStatusScreen(consultation: e.consultation!)),
                   ),
                 ),
-            ]),
+              ),
           ]),
-        ),
-      ],
-      const Divider(height: 1, color: line),
+          for (final r in rows.shown)
+            DecoratedBox(
+              decoration: const BoxDecoration(border: Border(top: hairline)),
+              child: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(
+                    width: labelWidth,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 9, 5, 9),
+                      child: Text(r.label, style: bodyText(12, color: inkFaint, height: 1.35)),
+                    ),
+                  ),
+                  for (final v in r.values)
+                    Expanded(
+                      child: cell(Text(
+                        v,
+                        style: bodyText(13, color: v == '—' || v == 'after the call' ? inkFaint : ink, height: 1.35),
+                      )),
+                    ),
+                ]),
+              ),
+            ),
+        ]),
+      ),
       if (rows.same.isNotEmpty) ...[
         const SizedBox(height: 10),
         Text(
           'Same for every designer, so not shown: '
           '${rows.same.map((r) => '${r.label} (${r.values.first.toLowerCase()})').join(', ')}',
-          style: bodyText(12.5, color: inkFaint),
+          style: bodyText(13, color: inkFaint),
         ),
       ],
       const SizedBox(height: 10),
@@ -245,13 +242,13 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
             ? 'Package prices are the same with every designer. Estimates differ only by the scope each '
                   'visit found, and aren’t binding. BeSpoke doesn’t rank designers.'
             : 'Estimates come from each designer’s call and aren’t binding. BeSpoke doesn’t rank designers.',
-        style: bodyText(12.5, color: inkFaint),
+        style: bodyText(13, color: inkFaint),
       ),
       if (cancelled.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        SectionCard(
-          tinted: true,
-          padding: const EdgeInsets.all(14),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: const BoxDecoration(color: warnSoft, borderRadius: cardRadius),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
               [
@@ -259,24 +256,24 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
                   '${e.designer.firstName}’s ${e.consultation!.isVisit ? 'visit' : 'call'} is '
                       '${formatSlot(e.consultation!.slotAt)}.',
               ].join(' '),
-              style: bodyText(14, color: ink, weight: FontWeight.w600),
+              style: bodyText(16, color: const Color(0xFF7A4E0E), weight: FontWeight.w700),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
               'Decide now, or wait for that call? Deciding now cancels it, at no cost.',
-              style: bodyText(13.5),
+              style: bodyText(14.5, color: ink),
             ),
-            const SizedBox(height: 12),
-            DecisionButtons(
-              primary: PrimaryButton(
-                label: 'Decide now',
-                onPressed: () => _continue(entries.firstWhere((e) => e.designer.id == _pick), entries),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: _WhiteButton(
+                  'Decide now',
+                  onPressed: () => _continue(entries.firstWhere((e) => e.designer.id == _pick), entries),
+                ),
               ),
-              secondary: OutlineButton(
-                label: 'Wait for ${cancelled.first.designer.firstName}',
-                onPressed: () => _wait(cancelled),
-              ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(child: _WhiteButton('Wait for ${cancelled.first.designer.firstName}', onPressed: () => _wait(cancelled))),
+            ]),
           ]),
         ),
       ],
@@ -284,22 +281,38 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
   }
 }
 
+class _WhiteButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+  const _WhiteButton(this.label, {required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: onPressed,
+    style: OutlinedButton.styleFrom(
+      backgroundColor: surface,
+      minimumSize: const Size.fromHeight(48),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: bodyText(14.5, weight: FontWeight.w600),
+    ),
+    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+  );
+}
+
+/// One designer's column head: photo with the portrait on it, name, studio,
+/// where they stand, and Choose. The heart on their profile removes them.
 class _Column extends StatelessWidget {
   final ShortlistEntry e;
   final bool picked;
   final VoidCallback onPick;
   final VoidCallback onOpen;
   final VoidCallback? onBooking;
-  final VoidCallback onRemove;
-  final bool single;
   const _Column(
     this.e, {
     required this.picked,
     required this.onPick,
     required this.onOpen,
     required this.onBooking,
-    required this.onRemove,
-    this.single = false,
   });
 
   @override
@@ -307,52 +320,61 @@ class _Column extends StatelessWidget {
     final d = e.designer;
     // Only the designer's own work: a studio-wide photo repeated on every card says nothing.
     final photo = d.cardPhotoUrl ?? d.page?.coverUrl;
+    final done = e.status == 'CALL_DONE' || e.status == 'CHOSEN';
     return Column(children: [
       InkWell(
         onTap: onOpen,
+        borderRadius: cardRadius,
         child: Column(children: [
           // Same box with or without a photo, so the columns line up.
-          // One column spans the screen: keep its photo a banner, not a square.
-          ClipRRect(
-            borderRadius: cardRadius,
-            child: AspectRatio(
-              aspectRatio: single ? 16 / 9 : 1,
-              child: photo == null
-                  ? ColoredBox(color: surfaceTint, child: Center(child: FlowAvatar(d.name, d.avatarUrl, radius: 30)))
-                  : netImage(photo),
+          SizedBox(
+            height: 66,
+            child: Stack(fit: StackFit.expand, children: [
+              ClipRRect(borderRadius: cardRadius, child: photo == null ? const ColoredBox(color: surfaceTint) : netImage(photo)),
+              Align(
+                alignment: const Alignment(0, 1.06),
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: surface, spreadRadius: 2)]),
+                  child: FlowAvatar(d.name, d.avatarUrl, radius: 17),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 6),
+          Text(d.firstName, maxLines: 1, overflow: TextOverflow.ellipsis, style: bodyText(13.5, color: ink, weight: FontWeight.w700, height: 1.25)),
+          // Always two lines tall, so the pills and buttons below line up.
+          SizedBox(
+            height: MediaQuery.textScalerOf(context).scale(30),
+            child: Text(
+              d.companyName ?? '',
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: bodyText(11.5, color: inkFaint, height: 1.3),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(d.firstName, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(15)),
-          if (d.companyName != null)
-            Text(d.companyName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: bodyText(11.5)),
         ]),
       ),
-      const SizedBox(height: 6),
-      InkWell(onTap: onBooking, child: FlowPill(shortlistStatusLabel(e.status))),
-      const SizedBox(height: 8),
-      SizedBox(
-        width: double.infinity,
-        child: picked
-            ? FilledButton(
-                onPressed: onPick,
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 38), padding: EdgeInsets.zero),
-                child: const Text('✓ Chosen'),
-              )
-            : OutlinedButton(
-                onPressed: onPick,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  padding: EdgeInsets.zero,
-                  foregroundColor: ink,
-                ),
-                child: const Text('Choose'),
-              ),
+      const SizedBox(height: 5),
+      InkWell(
+        onTap: onBooking,
+        child: done ? FlowPill.good(shortlistStatusLabel(e.status)) : FlowPill(shortlistStatusLabel(e.status)),
       ),
-      TextButton(
-        onPressed: onRemove,
-        style: TextButton.styleFrom(foregroundColor: inkFaint, minimumSize: const Size(0, 32)),
-        child: const Text('Remove'),
+      const SizedBox(height: 8),
+      Semantics(
+        selected: picked,
+        child: OutlinedButton(
+          onPressed: onPick,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(72, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            foregroundColor: picked ? terraDeep : terra,
+            backgroundColor: picked ? surfaceTint : surface,
+            side: BorderSide(color: picked ? terraDeep : terra, width: 1.5),
+            textStyle: bodyText(13, weight: FontWeight.w700),
+          ),
+          child: Text(picked ? '✓ Chosen' : 'Choose'),
+        ),
       ),
     ]);
   }
@@ -398,61 +420,97 @@ class _ChooseConfirmScreenState extends State<ChooseConfirmScreen> {
     final studio = d.companyName ?? 'the studio';
     final dropped = widget.others.where((e) => e.consultation?.active ?? false).toList();
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
       bottomNavigationBar: FlowBar(
-        note: m.canCancel ? null : 'This can’t be undone in the app.',
-        child: PrimaryButton(label: 'Choose ${d.firstName}', busy: _busy, onPressed: _choose),
+        child: FlowCta(
+          label: 'Choose ${d.firstName}',
+          sub: m.canCancel ? null : 'This can’t be undone in the app.',
+          busy: _busy,
+          onPressed: _choose,
+        ),
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
-        const MicroLabel('Your choice'),
-        const SizedBox(height: 6),
-        Text('Work with ${d.firstName}?', style: display(24, height: 1.2)),
-        const SizedBox(height: 4),
-        Text([d.companyName, d.city].whereType<String>().join(' · '), style: bodyText(13.5)),
-        const SizedBox(height: 18),
-        SectionCard(
-          background: m.canCancel ? goodSoft : warnSoft,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.chooseTitle, style: display(17)),
-            const SizedBox(height: 4),
-            Text(m.chooseBody, style: bodyText(14, color: ink)),
+        FlowHeader(
+          'Work with ${d.firstName}?',
+          kicker: 'Your choice',
+          sub: [d.companyName, d.city].whereType<String>().join(' · '),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+          decoration: BoxDecoration(color: m.canCancel ? goodSoft : warnSoft, borderRadius: cardRadius),
+          child: Column(children: [
+            Text(m.chooseTitle, textAlign: TextAlign.center, style: display(22, color: m.canCancel ? good : const Color(0xFF7A4E0E))),
+            const SizedBox(height: 6),
+            Text(m.chooseBody, textAlign: TextAlign.center, style: bodyText(15, color: ink)),
           ]),
         ),
-        const SizedBox(height: 22),
-        Text('What happens next', style: display(17)),
-        const SizedBox(height: 8),
-        _Step('Your project moves to $studio', 'Chat with ${d.firstName} opens in the app.'),
-        _Step('$studio sends your quote', 'Scope, price and payment stages, in your project.'),
-        const _Step('You approve the quote', 'Nothing is paid before that.'),
-        if (dropped.isNotEmpty)
-          _Step(
-            'Your booking with ${dropped.map((e) => e.designer.firstName).join(' and ')} is cancelled',
-            'At no cost. We let them know politely.',
+        const SizedBox(height: 24),
+        Text('What happens next', style: display(19)),
+        const SizedBox(height: 6),
+        _Timeline([
+          ('Your project moves to $studio', 'Chat with ${d.firstName} opens in the app.', _StepState.next),
+          ('$studio sends your quote', 'Scope, price and payment stages, in your project.', _StepState.later),
+          ('You approve the quote', 'Nothing is paid before that.', _StepState.later),
+        ]),
+        if (dropped.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Your booking with ${dropped.map((e) => e.designer.firstName).join(' and ')} is cancelled, at no cost. '
+            'We let them know politely.',
+            style: bodyText(13.5, color: inkFaint),
           ),
+        ],
       ]),
     );
   }
 }
 
-class _Step extends StatelessWidget {
-  final String title;
-  final String body;
-  const _Step(this.title, this.body);
+enum _StepState { done, next, later }
+
+/// Steps joined by a line: a green check when done, a terracotta ring for
+/// the next one, grey rings after.
+class _Timeline extends StatelessWidget {
+  final List<(String, String?, _StepState)> steps;
+  const _Timeline(this.steps);
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(padding: EdgeInsets.only(top: 3), child: Icon(Icons.arrow_forward_rounded, size: 16, color: terra)),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-          Text(body, style: bodyText(13.5)),
+  Widget build(BuildContext context) => Column(children: [
+    for (final (i, st) in steps.indexed)
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            width: 40,
+            child: Column(children: [
+              Container(width: 2, height: 10, color: i == 0 ? Colors.transparent : line),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: st.$3 == _StepState.done ? good : surface,
+                  border: st.$3 == _StepState.done
+                      ? null
+                      : Border.all(color: st.$3 == _StepState.next ? terra : line, width: 2),
+                ),
+                child: st.$3 == _StepState.done ? const Icon(Icons.check_rounded, color: Colors.white, size: 20) : null,
+              ),
+              Expanded(child: Container(width: 2, color: i == steps.length - 1 ? Colors.transparent : line)),
+            ]),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(st.$1, style: bodyText(15.5, color: ink, height: 1.4)),
+                if (st.$2 != null) Text(st.$2!, style: bodyText(13.5, color: inkFaint)),
+              ]),
+            ),
+          ),
         ]),
       ),
-    ]),
-  );
+  ]);
 }
 
 // ---- after choosing -----------------------------------------------------------
@@ -512,21 +570,31 @@ class _WorkingWithScreenState extends State<WorkingWithScreen> {
                 .where((q) => q.status == 'SENT' && q.changeNote != null && q.version > approved.version)
                 .firstOrNull;
       return Scaffold(
-        appBar: AppBar(),
-        bottomNavigationBar: j.messagingUnlocked
-            ? FlowBar(
-                child: PrimaryButton(
-                  label: 'Message $first',
-                  icon: Icons.chat_bubble_outline_rounded,
-                  onPressed: () => _push(const ChatScreen()),
-                ),
-              )
-            : null,
+        appBar: AppBar(
+          leading: Navigator.of(context).canPop() ? const FlowBack() : null,
+          leadingWidth: 64,
+          actions: [
+            if (j.messagingUnlocked)
+              RoundIconButton(
+                icon: Icons.chat_bubble_outline_rounded,
+                tooltip: 'Message $first',
+                onPressed: () => _push(const ChatScreen()),
+              ),
+            const SizedBox(width: 16),
+          ],
+        ),
         body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
-          FlowAvatar(name, j.designer?.avatarUrl, radius: 30),
-          const SizedBox(height: 12),
-          Text('You’re working with $first', style: display(24, height: 1.2)),
-          Text([j.company?.name, j.company?.city].whereType<String>().join(' · '), style: bodyText(13.5)),
+          Row(children: [
+            FlowAvatar(name, j.designer?.avatarUrl, radius: 40),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('You’re working with $first', style: display(24, height: 1.2)),
+                const SizedBox(height: 2),
+                Text([j.company?.name, j.company?.city].whereType<String>().join(' · '), style: bodyText(14, color: inkFaint)),
+              ]),
+            ),
+          ]),
           if (proposed != null) ...[
             const SizedBox(height: 18),
             SectionCard(
@@ -543,13 +611,20 @@ class _WorkingWithScreenState extends State<WorkingWithScreen> {
               ]),
             ),
           ],
-          const SizedBox(height: 22),
-          Text('Here’s what happens next', style: display(17)),
-          const SizedBox(height: 10),
-          _Step('$studio sends your quote', approved == null ? 'It appears in your project.' : 'Done — you approved it.'),
-          const _Step('Design', 'You approve every drawing before work starts.'),
-          const _Step('Build and handover', 'Site updates and invoices stay in your project.'),
-          const SizedBox(height: 10),
+          const SizedBox(height: 24),
+          Text('Here’s what happens next', style: display(22, height: 1.25)),
+          const SizedBox(height: 6),
+          _Timeline([
+            ('You chose $first', null, _StepState.done),
+            (
+              '$studio sends your quote',
+              approved == null ? 'It appears in your project.' : 'You approved it.',
+              approved == null ? _StepState.next : _StepState.done,
+            ),
+            ('Design', 'You approve every drawing before work starts.', approved == null ? _StepState.later : _StepState.next),
+            ('Build and handover', 'Site updates and invoices stay in your project.', _StepState.later),
+          ]),
+          const SizedBox(height: 16),
           ..._cancellation(j, studio),
         ]),
       );
@@ -607,25 +682,31 @@ class _WorkingWithScreenState extends State<WorkingWithScreen> {
       ];
     }
     return [
-      SectionCard(
-        background: goodSoft,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const MicroLabel('You can cancel until', color: good),
-          const SizedBox(height: 4),
-          Text(until == null ? 'You accept a quote' : formatDate(until.toLocal()), style: display(19)),
-          const SizedBox(height: 4),
-          Text(
-            until == null
-                ? 'Free of charge, and for ${market.cancelDays} days after you accept.'
-                : 'For any reason. ${market.cancelDays} days from the day you accepted the quote.',
-            style: bodyText(13.5),
-          ),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: () => _push(CancelAgreementScreen(studio: studio, until: until)),
-            child: Text('Changed your mind? Cancel ›', style: bodyText(13.5, color: bad, weight: FontWeight.w600)),
-          ),
-        ]),
+      Center(
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(
+              text: until == null
+                  ? 'Changed your mind? You can leave free of charge until you accept a quote, '
+                        'and for ${market.cancelDays} days after. '
+                  : 'Changed your mind? You can cancel until ${formatDate(until.toLocal())}. ',
+            ),
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: InkWell(
+                onTap: () => _push(CancelAgreementScreen(studio: studio, until: until)),
+                child: Text(
+                  'Cancel',
+                  style: bodyText(15, color: terraDeep, weight: FontWeight.w600)
+                      .copyWith(decoration: TextDecoration.underline, decorationColor: terraDeep),
+                ),
+              ),
+            ),
+          ]),
+          textAlign: TextAlign.center,
+          style: bodyText(15, color: inkFaint, height: 1.8),
+        ),
       ),
     ];
   }
@@ -672,26 +753,26 @@ class _CancelAgreementScreenState extends State<CancelAgreementScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(),
+    appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
     bottomNavigationBar: FlowBar(
       child: FilledButton(
         onPressed: _busy ? null : _send,
-        style: FilledButton.styleFrom(backgroundColor: bad, minimumSize: const Size(double.infinity, 48)),
+        style: flowCtaStyle.copyWith(backgroundColor: const WidgetStatePropertyAll(ink)),
         child: Text(_busy ? 'Sending…' : 'Send cancellation request'),
       ),
     ),
     body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
-      Text('Cancel with ${widget.studio}', style: display(24, height: 1.2)),
+      Text('Cancel with ${widget.studio}', style: display(26, height: 1.2)),
       const SizedBox(height: 6),
       Text(
         widget.until == null
             ? 'You haven’t accepted a quote, so you can leave free of charge.'
             : 'You can cancel until ${formatDate(widget.until!.toLocal())}, for any reason.',
-        style: bodyText(14, color: ink),
+        style: bodyText(15.5, color: ink),
       ),
       const SizedBox(height: 18),
       SectionCard(
-        tinted: true,
+        padding: const EdgeInsets.all(16),
         child: Text(
           'This sends a cancellation request dated today. BeSpoke confirms it with the studio. '
           'If you have paid anything, the refund is arranged separately and shown in the app once it is sent.',
@@ -763,10 +844,10 @@ class _ChangedTermsScreenState extends State<ChangedTermsScreen> {
         ('Start date', a.proposedStartDate == null ? 'As agreed' : formatDate(a.proposedStartDate), formatDate(b.proposedStartDate)),
     ];
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
       bottomNavigationBar: FlowBar(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          PrimaryButton(label: 'Accept the changes', busy: _busy, onPressed: _accept),
+          FlowCta(label: 'Accept the changes', busy: _busy, onPressed: _accept),
           TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatScreen())),
             child: Text('Talk it through with ${widget.designerName}'),
@@ -774,7 +855,7 @@ class _ChangedTermsScreenState extends State<ChangedTermsScreen> {
         ]),
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
-        Text('${widget.designerName} proposes changes', style: display(24, height: 1.2)),
+        FlowHeader('${widget.designerName} proposes changes', kicker: 'Changes proposed'),
         const SizedBox(height: 6),
         Text(
           'Nothing changes unless you accept. Until then your current quote stays exactly as it is.',

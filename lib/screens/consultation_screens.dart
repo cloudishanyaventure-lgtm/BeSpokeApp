@@ -127,7 +127,7 @@ class _BookConsultationScreenState extends State<BookConsultationScreen> {
     final formats = market.formats;
     final when = _slot?.time;
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
       bottomNavigationBar: FlowBar(
         note: '${d.firstName} confirms the time. Nothing to pay.',
         child: PrimaryButton(
@@ -137,30 +137,41 @@ class _BookConsultationScreenState extends State<BookConsultationScreen> {
         ),
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
-        const MicroLabel('Consultation'),
-        const SizedBox(height: 6),
-        Text(
+        FlowHeader(
           widget.reschedule != null
               ? 'Pick a new time with ${d.firstName}'
               : 'Book a ${(format?.label ?? 'consultation').toLowerCase()} with ${d.firstName}',
-          style: display(24, height: 1.2),
+          kicker: 'Consultation',
         ),
-        const SizedBox(height: 20),
-        Text('What you get', style: display(17)),
+        const SizedBox(height: 22),
+        Text('What you get', style: display(19)),
         const SizedBox(height: 8),
-        for (final line in (format?.isVisit ?? false) ? _visitGets : _callGets) _Bullet(line),
+        for (final line in (format?.isVisit ?? false) ? _visitGets : _callGets) _Bullet(line, check: true),
         if (formats.length > 1 && widget.reschedule == null) ...[
-          const SizedBox(height: 20),
-          Text('How would you like to meet?', style: display(17)),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final f in formats)
-              ChoiceChip(
-                label: Text('${f.label} · ${f.minutes} min · free'),
-                selected: f.code == format?.code,
-                onSelected: (_) => setState(() { _format = f; }),
-              ),
-          ]),
+          const SizedBox(height: 24),
+          Text('How would you like to meet?', style: display(19)),
+          const SizedBox(height: 12),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, f) in formats.indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _PickBox(
+                    selected: f.code == format?.code,
+                    radius: 6,
+                    onTap: () => setState(() { _format = f; }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Text(f.label, style: bodyText(15, color: ink, weight: FontWeight.w700, height: 1.35)),
+                        Text('${f.minutes} min · free', style: bodyText(13, color: inkFaint, height: 1.35)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ],
+            ]),
+          ),
         ],
         if (_needsAddress) ...[
           const SizedBox(height: 20),
@@ -181,9 +192,9 @@ class _BookConsultationScreenState extends State<BookConsultationScreen> {
           const SizedBox(height: 6),
           Text('Shared with ${d.firstName} only after the visit is confirmed.', style: bodyText(12.5, color: inkFaint)),
         ],
-        const SizedBox(height: 20),
-        Text('Choose a time', style: display(17)),
-        if (market.timeZoneLabel.isNotEmpty) Text(market.timeZoneLabel, style: bodyText(12.5, color: inkFaint)),
+        const SizedBox(height: 24),
+        Text('Choose a time', style: display(19)),
+        if (market.timeZoneLabel.isNotEmpty) Text(market.timeZoneLabel, style: bodyText(14, color: inkFaint)),
         const SizedBox(height: 10),
         FutureBuilder<List<SlotDay>>(
           future: _slots,
@@ -203,48 +214,70 @@ class _BookConsultationScreenState extends State<BookConsultationScreen> {
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
                 child: Row(children: [
                   for (final (i, x) in days.indexed)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text('${weekdayShort(x.date)} ${x.date.day}'),
-                        selected: i == _day,
-                        onSelected: (_) => setState(() { _day = i; _slot = null; }),
-                      ),
+                      child: _DayTile(x.date, selected: i == _day, onTap: () => setState(() { _day = i; _slot = null; })),
                     ),
                 ]),
               ),
-              const SizedBox(height: 10),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final s in day.slots)
-                  if (s.time != null)
-                    ChoiceChip(
-                      label: Text(clock(s.time!)),
-                      selected: _slot?.at == s.at,
-                      onSelected: s.taken ? null : (_) => setState(() { _slot = s; }),
-                    ),
-              ]),
+              const SizedBox(height: 12),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.4,
+                children: [
+                  for (final s in day.slots)
+                    if (s.time != null)
+                      _PickBox(
+                        selected: _slot?.at == s.at,
+                        onTap: s.taken ? null : () => setState(() { _slot = s; }),
+                        child: Center(
+                          child: Text(
+                            clock(s.time!),
+                            style: bodyText(
+                              14,
+                              color: s.taken ? const Color(0xFFC4B9B0) : _slot?.at == s.at ? terraDeep : ink,
+                              weight: FontWeight.w600,
+                            ).copyWith(decoration: s.taken ? TextDecoration.lineThrough : null),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
             ]);
           },
         ),
         if (when != null && format != null) ...[
-          const SizedBox(height: 20),
-          SectionCard(
-            tinted: true,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${format.label} · ${formatSlot(when)}', style: bodyText(14.5, color: ink, weight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text('Free · ${format.minutes} minutes', style: bodyText(13.5)),
+          const SizedBox(height: 24),
+          Text('Summary', style: display(19)),
+          const SizedBox(height: 12),
+          FactTable([
+            (format.label, formatSlot(when), null),
+            ('Price', 'Free', null),
+          ]),
+        ],
+        const SizedBox(height: 24),
+        Text('What happens next', style: display(19)),
+        const SizedBox(height: 10),
+        for (final (i, t) in [
+          '${d.firstName} confirms, or suggests another time',
+          'Confirmation by ${market.channel}',
+          'Reschedule or cancel free, any time before you meet',
+        ].indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              NumberDot(i + 1, size: 22),
+              const SizedBox(width: 10),
+              Expanded(child: Text(t, style: bodyText(14.5, color: ink))),
             ]),
           ),
-        ],
-        const SizedBox(height: 20),
-        Text('What happens next', style: display(17)),
-        const SizedBox(height: 8),
-        _Bullet('${d.firstName} confirms, or suggests another time'),
-        _Bullet('Confirmation by ${market.channel}'),
-        const _Bullet('Reschedule or cancel free, any time before you meet'),
       ]),
     );
   }
@@ -252,16 +285,78 @@ class _BookConsultationScreenState extends State<BookConsultationScreen> {
 
 class _Bullet extends StatelessWidget {
   final String text;
-  const _Bullet(this.text);
+  final bool check;
+  const _Bullet(this.text, {this.check = false});
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.only(bottom: 8),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(padding: EdgeInsets.only(top: 7), child: Icon(Icons.circle, size: 5, color: terra)),
+      check
+          ? const Padding(padding: EdgeInsets.only(top: 3), child: Icon(Icons.check_rounded, size: 16, color: good))
+          : const Padding(padding: EdgeInsets.only(top: 8), child: Icon(Icons.circle, size: 6, color: terra)),
       const SizedBox(width: 10),
-      Expanded(child: Text(text, style: bodyText(14, color: ink))),
+      Expanded(child: Text(text, style: bodyText(15, color: ink))),
     ]),
+  );
+}
+
+/// White box with a hairline; a terracotta ring when selected.
+class _PickBox extends StatelessWidget {
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget child;
+  final double radius;
+  const _PickBox({required this.selected, required this.onTap, required this.child, this.radius = 999});
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: selected ? const BorderSide(color: terra, width: 2) : hairline,
+    );
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: surface,
+        shape: shape,
+        child: InkWell(customBorder: shape, onTap: onTap, child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 46),
+          child: child,
+        )),
+      ),
+    );
+  }
+}
+
+/// "Thu / 19": a day to pick; ink when selected.
+class _DayTile extends StatelessWidget {
+  final DateTime date;
+  final bool selected;
+  final VoidCallback onTap;
+  const _DayTile(this.date, {required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    button: true,
+    child: Material(
+      color: selected ? ink : surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: selected ? BorderSide.none : hairline),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: SizedBox(
+          width: 62,
+          height: 66,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(weekdayShort(date), style: bodyText(12, color: selected ? const Color(0xFFE5DAD2) : inkFaint, height: 1.3)),
+            Text('${date.day}', style: display(18, color: selected ? Colors.white : ink, height: 1.3)),
+          ]),
+        ),
+      ),
+    ),
   );
 }
 
@@ -390,7 +485,7 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(),
+    appBar: AppBar(leading: FlowBack(close: widget.goHome), leadingWidth: 64),
     bottomNavigationBar: _bar(),
     body: RefreshIndicator(
       color: terra,
@@ -409,28 +504,35 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
     ),
   );
 
-  Widget _head(IconData icon, Color color, String title, [String? sub]) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, color: color, size: 34),
-        const SizedBox(height: 12),
-        Text(title, style: display(24, height: 1.2)),
-        if (sub != null) ...[const SizedBox(height: 6), Text(sub, style: bodyText(14))],
-        const SizedBox(height: 20),
-      ]);
+  /// Centred status: a big tinted circle, the title, then the time.
+  Widget _head(IconData icon, Color color, Color tint, String title, [String? sub]) => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 20),
+    child: Column(children: [
+      Container(
+        width: 64,
+        height: 64,
+        decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+        child: Icon(icon, color: color, size: 32),
+      ),
+      const SizedBox(height: 14),
+      Text(title, textAlign: TextAlign.center, style: display(26, height: 1.2)),
+      if (sub != null) ...[const SizedBox(height: 8), Text(sub, textAlign: TextAlign.center, style: bodyText(15))],
+    ]),
+  );
 
   Widget _when() {
     final format = _c.isVisit ? 'Site visit' : 'Video call';
     return SectionCard(
-      tinted: true,
+      padding: const EdgeInsets.all(16),
       child: Row(children: [
-        FlowAvatar(_c.designerName, _c.designerAvatarUrl),
-        const SizedBox(width: 12),
+        FlowAvatar(_c.designerName, _c.designerAvatarUrl, radius: 26),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(formatSlot(_c.slotAt), style: bodyText(15, color: ink, weight: FontWeight.w700)),
+            Text(formatSlot(_c.slotAt), style: bodyText(16, color: ink, weight: FontWeight.w700)),
             Text(
               [format, '${_c.durationMin} min', if (market.timeZoneLabel.isNotEmpty) market.timeZoneLabel].join(' · '),
-              style: bodyText(13),
+              style: bodyText(14, color: inkFaint),
             ),
           ]),
         ),
@@ -438,18 +540,56 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
     );
   }
 
+  Widget _twoButtons(String a, VoidCallback? onA, String b, VoidCallback? onB, {Color bColor = ink}) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: OutlineButtonRow(a, onA, b, onB, bColor: bColor),
+  );
+
   List<Widget> _manage() => [
-    const SizedBox(height: 14),
-    Row(children: [
-      Expanded(child: OutlineButton(label: 'Reschedule', onPressed: _busy ? null : _pickTime)),
-      const SizedBox(width: 10),
-      Expanded(child: OutlineButton(label: 'Cancel', color: bad, onPressed: _busy ? null : _cancel)),
-    ]),
+    _twoButtons('Reschedule', _busy ? null : _pickTime, 'Cancel', _busy ? null : _cancel, bColor: bad),
   ];
+
+  /// "♡ Riya is on your shortlist" and where this booking has got to.
+  Widget _track(int stage) {
+    const stages = ['Saved', 'Call booked', 'Call done', 'Chosen'];
+    return Container(
+      margin: const EdgeInsets.only(top: 22),
+      padding: const EdgeInsets.all(14),
+      decoration: const BoxDecoration(color: surfaceTint, borderRadius: cardRadius),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('♡ ${_c.firstName} is on your shortlist', style: bodyText(14.5, color: ink, weight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final (i, label) in stages.indexed)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: i == stage ? terra : i < stage ? goodSoft : surface,
+                borderRadius: pillRadius,
+                border: Border.all(color: i == stage ? terra : i < stage ? const Color(0xFFB9D3C2) : line),
+              ),
+              child: Text(
+                label,
+                style: bodyText(12.5, color: i == stage ? Colors.white : i < stage ? good : inkMuted, weight: FontWeight.w600, height: 1.3),
+              ),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _shortlistLink() => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton(
+      onPressed: _shortlist,
+      style: TextButton.styleFrom(foregroundColor: terraDeep, padding: EdgeInsets.zero, minimumSize: const Size(0, 44)),
+      child: const Text('See your shortlist ›'),
+    ),
+  );
 
   // Requested is not booked: nothing here may read as a confirmation.
   List<Widget> _requested() => [
-    _head(Icons.schedule_send_outlined, warn, 'Request sent',
+    _head(Icons.schedule_send_outlined, const Color(0xFF7A4E0E), warnSoft, 'Request sent',
         'Waiting for ${_c.firstName} to confirm. You’ll hear by ${market.channel}.'),
     _when(),
     if (_c.proposedAt != null) ...[
@@ -481,6 +621,8 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
       ),
     ],
     ..._manage(),
+    _track(1),
+    _shortlistLink(),
   ];
 
   /// Google Calendar's "add event" page: opens in the Calendar app where
@@ -519,21 +661,17 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
   }
 
   List<Widget> _confirmed() => [
-    _head(Icons.check_circle_outline_rounded, good, 'You’re booked with ${_c.firstName}'),
+    _head(Icons.check_rounded, good, goodSoft, 'You’re booked with ${_c.firstName}'),
     _when(),
     if (_c.isVisit && _c.slotAt != null && DateUtils.isSameDay(_c.slotAt, DateTime.now())) _visitToday(),
-    if (_calendarUrl() case final url?)
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          style: TextButton.styleFrom(foregroundColor: terraDeep, padding: EdgeInsets.zero),
-          onPressed: () => openExternal(context, url),
-          icon: const Icon(Icons.event_available_outlined, size: 18),
-          label: const Text('Add to calendar'),
-        ),
-      ),
-    const SizedBox(height: 20),
-    Text('How to join', style: display(17)),
+    _twoButtons(
+      'Add to calendar',
+      switch (_calendarUrl()) { final url? => () => openExternal(context, url), null => null },
+      'Reschedule',
+      _busy ? null : _pickTime,
+    ),
+    const SizedBox(height: 24),
+    Text('How to join', style: display(19)),
     const SizedBox(height: 6),
     Text(
       _c.isVisit
@@ -541,80 +679,87 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
           : _c.meetingUrl == null
           ? 'Your meeting link will appear here and in your ${market.channel}.'
           : 'Join with the link below, or from your ${market.channel}. BeSpoke doesn’t record calls.',
-      style: bodyText(14, color: ink),
+      style: bodyText(15, color: ink),
     ),
-    const SizedBox(height: 20),
-    Text('Before you meet', style: display(17)),
-    const SizedBox(height: 8),
-    for (final p in _c.isVisit ? _visitPrep : _callPrep)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(p.$1, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-          Text(p.$2, style: bodyText(13)),
-        ]),
+    const SizedBox(height: 24),
+    Text('Before you meet', style: display(19)),
+    const SizedBox(height: 10),
+    _PrepList(_c.isVisit ? _visitPrep : _callPrep),
+    _track(1),
+    _shortlistLink(),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: _busy ? null : _cancel,
+        style: TextButton.styleFrom(foregroundColor: inkFaint, padding: EdgeInsets.zero, textStyle: bodyText(13.5)),
+        child: const Text('Cancel this booking, free'),
       ),
-    ..._manage(),
+    ),
   ];
 
   List<Widget> _done() {
     final s = _c.summary;
     if (s == null || s.sentAt == null) {
       return [
-        _head(Icons.hourglass_top_rounded, warn, '${_c.firstName} hasn’t sent the summary yet',
+        _head(Icons.hourglass_top_rounded, const Color(0xFF7A4E0E), warnSoft, '${_c.firstName} hasn’t sent the summary yet',
             'We’ve reminded ${_c.firstName}. It usually arrives within 2 days. You can still decide without it.'),
         _when(),
       ];
     }
     final build = market.range(s.buildMin, s.buildMax);
-    final advice = <(String, String)>[
-      if (s.recommendation != null) ('Recommended', s.recommendation!),
-      if (s.fee != null) ('Design fee', s.fee!),
-      if (build.isNotEmpty) ('Build estimate', '$build · not binding'),
-      if (s.start != null) ('Can start', s.start!),
+    final advice = <(String, String, String?)>[
+      if (s.recommendation != null) ('Recommended', s.recommendation!, null),
+      if (s.fee != null) ('Design fee', s.fee!, null),
+      if (build.isNotEmpty) ('Build estimate', build, 'From your call · not binding'),
+      if (s.start != null) ('Can start', s.start!, null),
     ];
     return [
-      const MicroLabel('After your call'),
-      const SizedBox(height: 6),
-      Text('${_c.firstName}’s summary', style: display(24)),
-      Text(formatSlot(_c.slotAt), style: bodyText(13)),
+      const Kicker('After your call'),
+      const SizedBox(height: 8),
+      Row(children: [
+        FlowAvatar(_c.designerName, _c.designerAvatarUrl, radius: 26),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${_c.firstName}’s summary', style: display(24, height: 1.2)),
+            Text(
+              [formatSlot(_c.slotAt), '${_c.durationMin}-minute ${_c.isVisit ? 'site visit' : 'video call'}'].join(' · '),
+              style: bodyText(14, color: inkFaint),
+            ),
+          ]),
+        ),
+      ]),
       if (s.discussed.isNotEmpty) ...[
-        const SizedBox(height: 20),
-        Text('What you talked about', style: display(17)),
+        const SizedBox(height: 24),
+        Text('What you talked about', style: display(19)),
         const SizedBox(height: 8),
         for (final line in s.discussed) _Bullet(line),
       ],
       if (advice.isNotEmpty) ...[
-        const SizedBox(height: 20),
-        Text('Advice from ${_c.firstName}', style: display(17)),
+        const SizedBox(height: 24),
+        Text('Advice from ${_c.firstName}', style: display(19)),
+        const SizedBox(height: 12),
+        FactTable(advice, labelWidth: 110),
         const SizedBox(height: 8),
-        SectionCard(
-          child: Column(children: [
-            for (final (i, a) in advice.indexed)
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  SizedBox(width: 118, child: Text(a.$1, style: bodyText(13))),
-                  Expanded(child: Text(a.$2, style: bodyText(13.5, color: ink, weight: FontWeight.w600))),
-                ]),
-              ),
-          ]),
-        ),
+        Text('The ${_c.isVisit ? 'visit' : 'call'} was free.', style: bodyText(13, color: inkFaint)),
       ],
+      _track(2),
     ];
   }
 
   List<Widget> _declined() => [
-    _head(Icons.info_outline_rounded, inkMuted, '${_c.firstName} can’t take your project', _c.declineReason),
-    const SectionCard(
-      background: goodSoft,
-      child: Text('Nothing was charged, so there is nothing to refund.'),
+    Text('${_c.firstName} can’t take your project', style: display(26, height: 1.2)),
+    if (_c.declineReason != null) ...[const SizedBox(height: 6), Text(_c.declineReason!, style: bodyText(15.5, color: ink))],
+    const SizedBox(height: 16),
+    Container(
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(color: goodSoft, borderRadius: cardRadius),
+      child: Text('Your ${_c.isVisit ? 'visit' : 'call'} was free, so there is nothing to refund.', style: bodyText(15, color: good)),
     ),
   ];
 
   List<Widget> _cancelled() => [
-    _head(Icons.event_busy_outlined, inkMuted, 'This booking was cancelled', 'There was no charge.'),
+    _head(Icons.event_busy_outlined, inkMuted, surfaceTint, 'This booking was cancelled', 'There was no charge.'),
   ];
 
   Widget? _bar() => switch (_c.status) {
@@ -626,10 +771,8 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
       ),
     ),
     'DONE' => FlowBar(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        PrimaryButton(label: 'See your shortlist', onPressed: _shortlist),
-        TextButton(onPressed: () => openSupport(context), child: const Text('Ask BeSpoke a question')),
-      ]),
+      alt: FlowChatButton(onPressed: () => openSupport(context)),
+      child: PrimaryButton(label: 'See your shortlist', onPressed: _shortlist),
     ),
     'DECLINED' || 'CANCELLED' => FlowBar(
       child: PrimaryButton(
@@ -640,4 +783,49 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
     ),
     _ => null,
   };
+}
+
+/// "Before you meet": things to get ready, ticked off on this phone only.
+class _PrepList extends StatefulWidget {
+  final List<(String, String)> items;
+  const _PrepList(this.items);
+
+  @override
+  State<_PrepList> createState() => _PrepListState();
+}
+
+class _PrepListState extends State<_PrepList> {
+  final _done = <int>{};
+
+  @override
+  Widget build(BuildContext context) => SectionCard(
+    padding: EdgeInsets.zero,
+    child: Column(children: [
+      for (final (i, p) in widget.items.indexed)
+        InkWell(
+          onTap: () => setState(() { _done.contains(i) ? _done.remove(i) : _done.add(i); }),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 6, 16, 8),
+            decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Checkbox(
+                value: _done.contains(i),
+                onChanged: (_) => setState(() { _done.contains(i) ? _done.remove(i) : _done.add(i); }),
+                side: const BorderSide(color: Color(0xFFCFC3B9), width: 2),
+                activeColor: good,
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p.$1, style: bodyText(15, color: ink)),
+                    Text(p.$2, style: bodyText(13.5, color: inkFaint)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+    ]),
+  );
 }

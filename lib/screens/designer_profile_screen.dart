@@ -53,24 +53,32 @@ class FlowAvatar extends StatelessWidget {
       : ClipOval(child: SizedBox(width: radius * 2, height: radius * 2, child: netImage(url)));
 }
 
-/// Pinned action area: one primary button, an optional line under it.
+/// Pinned action area: one main button on the page (no panel), an optional
+/// round button beside it, an optional line under it.
 class FlowBar extends StatelessWidget {
   final Widget child;
   final String? note;
-  const FlowBar({super.key, required this.child, this.note});
+  final Widget? alt;
+  const FlowBar({super.key, required this.child, this.note, this.alt});
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(color: surface, border: Border(top: hairline)),
+  Widget build(BuildContext context) => ColoredBox(
+    color: bg,
     child: SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          child,
+          Theme(
+            data: Theme.of(context).copyWith(filledButtonTheme: FilledButtonThemeData(style: flowCtaStyle)),
+            child: Row(children: [
+              Expanded(child: child),
+              if (alt != null) ...[const SizedBox(width: 10), alt!],
+            ]),
+          ),
           if (note != null) ...[
-            const SizedBox(height: 6),
-            Text(note!, textAlign: TextAlign.center, style: bodyText(12, color: inkFaint)),
+            const SizedBox(height: 7),
+            Text(note!, textAlign: TextAlign.center, style: bodyText(12.5, color: inkFaint)),
           ],
         ]),
       ),
@@ -78,20 +86,314 @@ class FlowBar extends StatelessWidget {
   );
 }
 
+final flowCtaStyle = FilledButton.styleFrom(
+  backgroundColor: terra,
+  foregroundColor: Colors.white,
+  disabledBackgroundColor: const Color(0xFFCDBFB6),
+  disabledForegroundColor: Colors.white,
+  shape: const StadiumBorder(),
+  minimumSize: const Size.fromHeight(54),
+  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+  textStyle: bodyText(16, weight: FontWeight.w600),
+);
+
+/// The main action with an optional second line inside the button
+/// ("Book a consultation / Free 30-minute video call").
+class FlowCta extends StatelessWidget {
+  final String label;
+  final String? sub;
+  final VoidCallback? onPressed;
+  final bool busy;
+  const FlowCta({super.key, required this.label, this.sub, this.onPressed, this.busy = false});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: FilledButton(
+      onPressed: busy ? null : onPressed,
+      style: flowCtaStyle,
+      child: busy
+          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(label, textAlign: TextAlign.center, style: bodyText(16, color: Colors.white, weight: FontWeight.w600, height: 1.25)),
+              if (sub != null)
+                Text(
+                  sub!,
+                  textAlign: TextAlign.center,
+                  style: bodyText(12.5, color: Colors.white.withValues(alpha: 0.92), weight: FontWeight.w500, height: 1.25),
+                ),
+            ]),
+    ),
+  );
+}
+
+/// The round 44 px icon button: white with a soft shadow over photos,
+/// a hairline ring on the page.
+class RoundIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color color;
+  final bool flat;
+  final double size;
+  const RoundIconButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.color = ink,
+    this.flat = true,
+    this.size = 44,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white.withValues(alpha: 0.95),
+    shape: CircleBorder(side: flat ? hairline : BorderSide.none),
+    elevation: flat ? 0 : 2,
+    shadowColor: Colors.black.withValues(alpha: 0.35),
+    child: SizedBox.square(
+      dimension: size,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        icon: Icon(icon, size: 21, color: color),
+      ),
+    ),
+  );
+}
+
+/// Round back (or close) button for the flow screens' app bars.
+class FlowBack extends StatelessWidget {
+  final bool overImage;
+  final bool close;
+  const FlowBack({super.key, this.overImage = false, this.close = false});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 10),
+    child: Center(
+      child: RoundIconButton(
+        icon: close ? Icons.close_rounded : Icons.chevron_left_rounded,
+        tooltip: close
+            ? MaterialLocalizations.of(context).closeButtonTooltip
+            : MaterialLocalizations.of(context).backButtonTooltip,
+        flat: !overImage,
+        onPressed: () => Navigator.maybePop(context),
+      ),
+    ),
+  );
+}
+
+/// Round chat button beside the main action; before a designer is chosen
+/// questions go to BeSpoke support.
+class FlowChatButton extends StatelessWidget {
+  final VoidCallback onPressed;
+  const FlowChatButton({super.key, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) =>
+      RoundIconButton(icon: Icons.chat_bubble_outline_rounded, tooltip: 'Message', size: 54, onPressed: onPressed);
+}
+
 /// Small rounded label: "New on BeSpoke", "Call booked", "Shared by studio".
 class FlowPill extends StatelessWidget {
   final String text;
   final Color color;
   final Color background;
-  const FlowPill(this.text, {super.key, this.color = inkMuted, this.background = surfaceTint});
+  const FlowPill(this.text, {super.key, this.color = terraDeep, this.background = surfaceTint});
   const FlowPill.good(this.text, {super.key}) : color = good, background = goodSoft;
   const FlowPill.warn(this.text, {super.key}) : color = warn, background = warnSoft;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
     decoration: BoxDecoration(color: background, borderRadius: pillRadius),
-    child: Text(text, style: bodyText(11.5, color: color, weight: FontWeight.w600, height: 1.2)),
+    child: Text(text, style: bodyText(12, color: color, weight: FontWeight.w700, height: 1.3)),
+  );
+}
+
+/// Dark pill over a photo: "Shared by studio", "▶ 0:15 · CC".
+class PhotoBadge extends StatelessWidget {
+  final String text;
+  final bool play;
+  const PhotoBadge(this.text, {super.key, this.play = false});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: EdgeInsets.fromLTRB(play ? 8 : 10, 4, 10, 4),
+    decoration: BoxDecoration(color: const Color(0xB814100E), borderRadius: pillRadius),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      if (play) ...[const Icon(Icons.play_arrow_rounded, size: 15, color: Colors.white), const SizedBox(width: 3)],
+      Text(text, style: bodyText(12.5, color: Colors.white, weight: FontWeight.w600, height: 1.3)),
+    ]),
+  );
+}
+
+/// White card with a hairline: label on the left, value on the right,
+/// hairlines between rows (the v6 fact table).
+class FactTable extends StatelessWidget {
+  final List<(String, String, String?)> rows;
+  final double labelWidth;
+  const FactTable(this.rows, {super.key, this.labelWidth = 96});
+
+  @override
+  Widget build(BuildContext context) => SectionCard(
+    padding: EdgeInsets.zero,
+    child: Column(children: [
+      for (final (i, r) in rows.indexed)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
+          child: Row(children: [
+            SizedBox(width: labelWidth, child: Text(r.$1, style: bodyText(14, color: inkFaint))),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(r.$2, textAlign: TextAlign.right, style: bodyText(15, color: ink, weight: FontWeight.w600, height: 1.4)),
+                if (r.$3 != null) Text(r.$3!, textAlign: TextAlign.right, style: bodyText(12.5, color: inkFaint)),
+              ]),
+            ),
+          ]),
+        ),
+    ]),
+  );
+}
+
+/// White card list of check-marked rows with a chevron (protection, checks).
+class CheckList extends StatelessWidget {
+  final List<(String, String?)> rows;
+  final VoidCallback? onTap;
+  const CheckList(this.rows, {super.key, this.onTap});
+
+  @override
+  Widget build(BuildContext context) => SectionCard(
+    padding: EdgeInsets.zero,
+    child: Column(children: [
+      for (final (i, r) in rows.indexed)
+        InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 13, 12, 13),
+            decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const CheckDot(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(r.$1, style: bodyText(15, color: ink, weight: FontWeight.w600, height: 1.35)),
+                  if (r.$2 != null) Text(r.$2!, style: bodyText(14.5)),
+                ]),
+              ),
+              if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 20, color: inkFaint),
+            ]),
+          ),
+        ),
+    ]),
+  );
+}
+
+/// Page heading: an optional terracotta kicker, the title, an optional line.
+class FlowHeader extends StatelessWidget {
+  final String? kicker;
+  final String title;
+  final String? sub;
+  const FlowHeader(this.title, {super.key, this.kicker, this.sub});
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    if (kicker != null) ...[Kicker(kicker!), const SizedBox(height: 6)],
+    Text(title, style: display(24, height: 1.25)),
+    if (sub != null) ...[const SizedBox(height: 6), Text(sub!, style: bodyText(14.5))],
+  ]);
+}
+
+/// Small uppercase terracotta label above a title or a group.
+class Kicker extends StatelessWidget {
+  final String text;
+  final Color color;
+  const Kicker(this.text, {super.key, this.color = terra});
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(text.toUpperCase(), style: bodyText(12, color: color, weight: FontWeight.w700, letterSpacing: 1.4, height: 1.3));
+}
+
+/// Two equal outlined buttons side by side ("Add to calendar" / "Reschedule").
+class OutlineButtonRow extends StatelessWidget {
+  final String a;
+  final VoidCallback? onA;
+  final String b;
+  final VoidCallback? onB;
+  final Color bColor;
+  const OutlineButtonRow(this.a, this.onA, this.b, this.onB, {super.key, this.bColor = ink});
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    Expanded(child: OutlineButton(label: a, onPressed: onA)),
+    const SizedBox(width: 8),
+    Expanded(child: OutlineButton(label: b, color: bColor, onPressed: onB)),
+  ]);
+}
+
+/// White outlined tag ("Victorian homes", "Planning help").
+class OutlineTag extends StatelessWidget {
+  final String text;
+  const OutlineTag(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+    decoration: BoxDecoration(color: surface, borderRadius: pillRadius, border: Border.fromBorderSide(hairline)),
+    child: Text(text, style: bodyText(13, color: ink, height: 1.3)),
+  );
+}
+
+/// Choice chip: ink when on, white with a hairline when off.
+class FlowChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const FlowChip(this.label, {super.key, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    button: true,
+    child: Material(
+      color: selected ? ink : surface,
+      shape: StadiumBorder(side: BorderSide(color: selected ? ink : line)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Center(
+              widthFactor: 1,
+              child: Text(label, style: bodyText(14, color: selected ? Colors.white : ink, weight: FontWeight.w500)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Small green-tinted circle with a check.
+class CheckDot extends StatelessWidget {
+  final double size;
+  const CheckDot({super.key, this.size = 22});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: const BoxDecoration(color: goodSoft, shape: BoxShape.circle),
+    child: Icon(Icons.check_rounded, size: size * 0.6, color: good),
   );
 }
 
@@ -256,29 +558,83 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
       final film = d.page?.film;
       final cover = film?.posterUrl ?? d.page?.coverUrl ?? d.cardPhotoUrl ?? d.portfolioUrls.firstOrNull;
       final saved = _shortlist?.has(d.id) ?? false;
+      final over = cover != null;
+      // The strip under the hero: more of their work, the last tile says how many more.
+      final thumbs = [
+        ...d.projects.map((p) => p.cover),
+        ...?d.page?.portfolio.map((p) => p.url),
+        ...d.portfolioUrls,
+      ].nonNulls.where((u) => u.isNotEmpty && u != cover).toSet().toList();
       return Scaffold(
         bottomNavigationBar: _bar(d),
         body: CustomScrollView(slivers: [
           SliverAppBar(
             pinned: true,
-            leading: cover == null ? null : const ScrimBackButton(),
+            leading: FlowBack(overImage: over),
+            leadingWidth: 64,
             actions: [
               if (_shortlist != null && !_shortlist!.decided)
-                _HeartButton(saved: saved, overImage: cover != null, onPressed: _saving ? null : () => _toggleSave(d)),
-              ShareButton('${d.name} on BeSpoke: https://bespokedesign.in/designers/${d.id}', overImage: cover != null),
+                RoundIconButton(
+                  icon: saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: saved ? terra : ink,
+                  tooltip: saved ? 'Remove from shortlist' : 'Save to shortlist',
+                  flat: !over,
+                  onPressed: _saving ? null : () => _toggleSave(d),
+                ),
+              const SizedBox(width: 8),
+              RoundIconButton(
+                icon: Icons.ios_share_rounded,
+                tooltip: 'Share',
+                flat: !over,
+                onPressed: () => shareText(context, '${d.name} on BeSpoke: https://bespokedesign.in/designers/${d.id}'),
+              ),
+              const SizedBox(width: 16),
             ],
-            expandedHeight: cover == null ? null : 260,
-            flexibleSpace: cover == null
-                ? null
-                : FlexibleSpaceBar(
+            expandedHeight: over ? 300 : null,
+            flexibleSpace: over
+                ? FlexibleSpaceBar(
                     background: Hero(
                       tag: 'designer-${d.id}',
                       child: film == null ? netImage(cover) : FilmPoster(film, fallbackPoster: cover),
                     ),
-                  ),
+                  )
+                : null,
           ),
+          if (over && thumbs.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.all(4),
+              sliver: SliverToBoxAdapter(
+                child: Row(children: [
+                  for (var i = 0; i < thumbs.length && i < 3; i++) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    Expanded(
+                      child: GestureDetector(
+                              onTap: () => openImage(context, thumbs[i]),
+                              child: ClipRRect(
+                                borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                child: SizedBox(
+                                  height: 76,
+                                  child: Stack(fit: StackFit.expand, children: [
+                                    netImage(thumbs[i]),
+                                    if (i == 2 && thumbs.length > 3)
+                                      ColoredBox(
+                                        color: const Color(0x8014100E),
+                                        child: Center(
+                                          child: Text('+${thumbs.length - 3}',
+                                              style: bodyText(15, color: Colors.white, weight: FontWeight.w600)),
+                                        ),
+                                      ),
+                                  ]),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
             sliver: SliverList.list(children: [
               _who(d),
               if (snap.hasError)
@@ -316,79 +672,123 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
   // ---- who ----
 
   Widget _who(PublicDesigner d) {
-    final line = fitLine(d);
+    final verdict = fitLine(d);
     final noBrief = d.fit != null && !d.fit!.fits && !d.fit!.partial;
     final verified = d.checks.where((c) => c.verified).map((c) => c.label).toList();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        FlowAvatar(d.name, d.avatarUrl, radius: 28),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(d.name, style: display(24, height: 1.15)),
-            const SizedBox(height: 4),
-            if ([d.title, d.city].nonNulls.isNotEmpty)
-              Text([d.title, d.city].nonNulls.join(' · '), style: bodyText(13.5)),
-            if (d.companyName != null)
-              InkWell(
-                onTap: d.companySlug == null ? null : () => openStudio(context, d.companySlug!),
-                child: Text(
-                  d.companySlug == null ? d.companyName! : '${d.companyName} ›',
-                  style: bodyText(13.5, color: d.companySlug == null ? inkMuted : terraDeep, weight: FontWeight.w600),
-                ),
-              ),
-            if (presenceLine(d) case final presence?) ...[
-              const SizedBox(height: 4),
-              Text(
-                presence,
-                style: bodyText(12.5, color: d.online ? good : inkFaint, weight: FontWeight.w600),
-              ),
-            ],
-          ]),
-        ),
+    final role = Text.rich(
+      TextSpan(children: [
+        if (d.title != null) TextSpan(text: '${d.title} · '),
+        if (d.companyName != null)
+          TextSpan(
+            text: d.companyName,
+            style: d.companySlug == null
+                ? null
+                : bodyText(14, color: terraDeep, weight: FontWeight.w600).copyWith(
+                    decoration: TextDecoration.underline,
+                    decorationColor: const Color(0xFFD9B29E),
+                  ),
+          ),
+        if (d.city != null) TextSpan(text: '${d.companyName == null ? '' : ' · '}${d.city}'),
       ]),
-      if (line != null) ...[
+      style: bodyText(14),
+    );
+    final presence = presenceLine(d);
+    // Same test as the hero: no photo at the top means the portrait leads.
+    final noPhoto = (d.page?.film?.posterUrl ?? d.page?.coverUrl ?? d.cardPhotoUrl ?? d.portfolioUrls.firstOrNull) == null;
+    final avatar = DecoratedBox(
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [BoxShadow(color: bg, spreadRadius: 3), BoxShadow(color: line, spreadRadius: 4)],
+      ),
+      child: FlowAvatar(d.name, d.avatarUrl, radius: noPhoto ? 72 : 48),
+    );
+    final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (noPhoto && d.rating == null) ...[const _NewPill(), const SizedBox(height: 8)],
+      Text(d.name, style: display(27, height: 1.15)),
+      const SizedBox(height: 3),
+      InkWell(
+        onTap: d.companySlug == null ? null : () => openStudio(context, d.companySlug!),
+        child: role,
+      ),
+      if (presence != null) ...[
+        const SizedBox(height: 4),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: d.online ? const Color(0xFF2E9E5B) : const Color(0xFFB9AFA7),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(presence,
+                style: bodyText(13, color: d.online ? good : inkFaint, weight: d.online ? FontWeight.w600 : FontWeight.w500)),
+          ),
+        ]),
+      ],
+    ]);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // No photo of their work: the portrait leads, larger, above the name.
+      if (noPhoto) ...[avatar, const SizedBox(height: 14), text]
+      else Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        avatar,
+        const SizedBox(width: 14),
+        Expanded(child: Padding(padding: const EdgeInsets.only(top: 6), child: text)),
+      ]),
+      if (verdict != null) ...[
         const SizedBox(height: 14),
         _Hook(
-          line.good ? line.text : '${line.text} See who fits ›',
-          good: line.good,
-          onTap: line.good ? null : () => _push(const DesignerSearchScreen()),
+          verdict.good ? verdict.text : '${verdict.text} See who fits',
+          tone: verdict.good ? _HookTone.good : _HookTone.mid,
+          onTap: verdict.good ? null : () => _push(const DesignerSearchScreen()),
         ),
       ] else if (noBrief) ...[
         const SizedBox(height: 14),
         _Hook(
           'Tell us about your home (2 min) to see if ${d.firstName} fits',
-          good: false,
-          arrow: true,
+          tone: _HookTone.none,
           onTap: () => Api.selectedLeadId.value == null ? needsProject(context) : openBriefWizard(context),
         ),
       ],
-      if (d.page?.quote != null) ...[
-        const SizedBox(height: 16),
-        Text('“${d.page!.quote}”', style: display(17, weight: FontWeight.w500, style: FontStyle.italic, height: 1.4)),
-      ] else if (d.bio?.isNotEmpty ?? false) ...[
-        const SizedBox(height: 16),
+      if (d.page?.quote != null)
+        Container(
+          margin: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.only(left: 14),
+          decoration: const BoxDecoration(border: Border(left: BorderSide(color: sand, width: 3))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('“${d.page!.quote}”', style: display(16, weight: FontWeight.w500, style: FontStyle.italic, height: 1.5)),
+            const SizedBox(height: 4),
+            Text(d.name, style: bodyText(13, color: inkFaint)),
+          ]),
+        )
+      else if (d.bio?.isNotEmpty ?? false) ...[
+        const SizedBox(height: 14),
         Text(d.bio!, style: bodyText(14.5, color: ink)),
       ],
       if (d.checks.isNotEmpty) ...[
         const SizedBox(height: 14),
-        InkWell(
+        SectionCard(
           onTap: () => _push(DesignerChecksScreen(designer: d)),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           child: Row(children: [
-            Icon(verified.isEmpty ? Icons.hourglass_top_rounded : Icons.verified_outlined,
-                size: 17, color: verified.isEmpty ? warn : good),
-            const SizedBox(width: 6),
+            verified.isEmpty
+                ? const Icon(Icons.hourglass_top_rounded, size: 20, color: warn)
+                : const CheckDot(size: 20),
+            const SizedBox(width: 8),
             Expanded(
-              child: Text(
+              child: Text.rich(
                 verified.isEmpty
-                    ? 'Checks in progress'
-                    : verified.length > 2
-                    ? 'Checked by BeSpoke · ${verified.length} checks'
-                    : 'Checked by BeSpoke · ${verified.join(' · ')}',
-                style: bodyText(13, color: ink, weight: FontWeight.w600),
+                    ? const TextSpan(text: 'Checks in progress')
+                    : TextSpan(children: [
+                        const TextSpan(text: 'Checked by BeSpoke: ', style: TextStyle(fontWeight: FontWeight.w600)),
+                        TextSpan(text: verified.length > 2 ? '${verified.length} checks' : verified.join(', ')),
+                      ]),
+                style: bodyText(14, color: ink),
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, size: 18, color: inkFaint),
+            const Icon(Icons.chevron_right_rounded, size: 20, color: inkFaint),
           ]),
         ),
       ],
@@ -398,31 +798,41 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
   /// Three honest cells: rating or "none yet", self-reported years, homes
   /// with their source.
   Widget _trust(PublicDesigner d) {
-    final cells = <(String, String)>[
+    // (big, small, big is a number in serif)
+    final cells = <(String, String, bool)>[
       d.rating == null
-          ? ('No BeSpoke reviews yet', 'New on BeSpoke')
-          : ('★ ${d.rating!.toStringAsFixed(1)}', '${d.ratingCount ?? 0} verified reviews'),
-      if (d.yearsExperience != null) ('${d.yearsExperience} years', 'self-reported'),
+          ? ('No BeSpoke reviews yet', 'New on BeSpoke', false)
+          : ('★ ${d.rating!.toStringAsFixed(1)}', '${d.ratingCount ?? 0} verified reviews', true),
+      if (d.yearsExperience != null) ('${d.yearsExperience}', 'years · self-reported', true),
       if (d.homesOnPlatform > 0)
-        ('${d.homesOnPlatform}', 'homes on BeSpoke')
+        ('${d.homesOnPlatform}', 'homes on BeSpoke', true)
       else if (d.sharedHomes > 0)
-        ('${d.sharedHomes}', 'homes shared by studio'),
+        ('${d.sharedHomes}', 'homes shared by studio', true),
     ];
     return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: IntrinsicHeight(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (final (i, c) in cells.indexed) ...[
-            if (i > 0) const VerticalDivider(width: 20, color: line),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.$1, style: bodyText(14, color: ink, weight: FontWeight.w700, height: 1.25)),
-                const SizedBox(height: 2),
-                Text(c.$2, style: bodyText(12, color: inkFaint, height: 1.3)),
-              ]),
-            ),
-          ],
-        ]),
+      padding: const EdgeInsets.only(top: 16),
+      child: SectionCard(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, c) in cells.indexed) ...[
+              if (i > 0) const VerticalDivider(width: 1, color: line),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text(
+                      c.$1,
+                      textAlign: TextAlign.center,
+                      style: c.$3 ? display(17, weight: FontWeight.w700, height: 1.3) : bodyText(13, color: ink, weight: FontWeight.w700, height: 1.35),
+                    ),
+                    Text(c.$2, textAlign: TextAlign.center, style: bodyText(12, color: inkFaint, height: 1.3)),
+                  ]),
+                ),
+              ),
+            ],
+          ]),
+        ),
       ),
     );
   }
@@ -436,23 +846,23 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
         : p!.timelineMaxDays == null || p.timelineMaxDays == p.timelineMinDays
         ? '${p.timelineMinDays} days'
         : '${p.timelineMinDays}–${p.timelineMaxDays} days';
-    final rows = <(String, String)>[
-      if (p?.homeTypes.isNotEmpty ?? false) ('Homes', p!.homeTypes.join(' · ')),
-      if (p?.serviceAreas.isNotEmpty ?? false) ('Works in', p!.serviceAreas.join(', ')),
+    final rows = <(String, String, String?)>[
+      if (p?.homeTypes.isNotEmpty ?? false) ('Projects', p!.homeTypes.join(' · '), null),
+      if (p?.serviceAreas.isNotEmpty ?? false) ('Works in', p!.serviceAreas.join(', '), null),
       if (d.priceMin != null || d.priceMax != null)
-        ('Homes delivered', '${market.range(d.priceMin, d.priceMax)} · ${d.homesOnPlatform} on BeSpoke'),
-      if (timeline != null) ('Timeline', timeline),
-      if (p?.availableFrom != null) ('Can start', formatMonth(p!.availableFrom)),
-      if (p?.languages.isNotEmpty ?? false) ('Speaks', p!.languages.join(', ')),
+        ('Homes delivered', market.range(d.priceMin, d.priceMax), '${d.homesOnPlatform} on BeSpoke'),
+      if (timeline != null) ('Timeline', timeline, null),
+      if (p?.availableFrom != null) ('Can start', formatMonth(p!.availableFrom), null),
+      if (p?.languages.isNotEmpty ?? false) ('Speaks', p!.languages.join(', '), null),
     ];
     // Styles and services are the designer's specialities (the v6 tags).
     final tags = {...d.styles, ...?p?.services}.toList();
     if (rows.isEmpty && tags.isEmpty) return const SizedBox.shrink();
     return _Section('Right for your home?', children: [
-      if (rows.isNotEmpty) _KeyValues(rows),
+      if (rows.isNotEmpty) FactTable(rows),
       if (tags.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [for (final t in tags) FlowPill(t)]),
+        const SizedBox(height: 12),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final t in tags) OutlineTag(t)]),
       ],
     ]);
   }
@@ -478,27 +888,32 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
         Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(m.pricingNote!, style: bodyText(13))),
       for (final c in cards)
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(bottom: 10),
           child: SectionCard(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(c.$1, style: display(16))),
-                if (c.$2 != null) Text(c.$2!, style: bodyText(14, color: ink, weight: FontWeight.w700)),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text(c.$1, style: display(17, height: 1.3))),
+                if (c.$2 != null) ...[
+                  const SizedBox(width: 10),
+                  // "from ₹4,800": the word small and faint, the money in serif.
+                  Builder(builder: (_) {
+                    final price = c.$2!;
+                    final cut = price.startsWith('from ') ? 5 : 0;
+                    return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      if (cut > 0) Text('from', style: bodyText(13, color: inkFaint, height: 1.3)),
+                      Text(price.substring(cut), style: display(18, weight: FontWeight.w700, height: 1.3)),
+                    ]);
+                  }),
+                ],
               ]),
-              if (c.$3 != null) ...[const SizedBox(height: 4), Text(c.$3!, style: bodyText(13))],
+              if (c.$3 != null) ...[const SizedBox(height: 6), Text(c.$3!, style: bodyText(14))],
             ]),
           ),
         ),
       if (m.platformPackages && m.packages.any((p) => p.from.length > 1))
-        InkWell(
-          onTap: () => _showIncluded(context),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text('Prices by home type ›', style: bodyText(13.5, color: terraDeep, weight: FontWeight.w600)),
-          ),
-        ),
-      if (m.taxLine.isNotEmpty) Text(m.taxLine, style: bodyText(12, color: inkFaint)),
+        _Link('What’s included, by home type', onTap: () => _showIncluded(context)),
+      if (m.taxLine.isNotEmpty) Text(m.taxLine, style: bodyText(13, color: inkFaint)),
     ]);
   }
 
@@ -512,7 +927,7 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
     return _Section('Recent homes', children: [
       if (d.projects.isEmpty && loose.isEmpty)
         SectionCard(
-          tinted: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('No projects shared yet', style: bodyText(14.5, color: ink, weight: FontWeight.w600)),
             const SizedBox(height: 4),
@@ -521,14 +936,24 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
         ),
       if (rooms.length > 1)
         Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            ChoiceChip(label: const Text('All'), selected: _room == null, onSelected: (_) => setState(() { _room = null; })),
-            for (final r in rooms)
-              ChoiceChip(label: Text(r), selected: _room == r, onSelected: (_) => setState(() { _room = r; })),
-          ]),
+          padding: const EdgeInsets.only(bottom: 4),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            child: Row(children: [
+              FlowChip('All', selected: _room == null, onTap: () => setState(() { _room = null; })),
+              for (final r in rooms) ...[
+                const SizedBox(width: 8),
+                FlowChip(r, selected: _room == r, onTap: () => setState(() { _room = r; })),
+              ],
+            ]),
+          ),
         ),
       for (final p in shown) _ProjectCard(p, onTap: () => _push(ShowcaseProjectScreen(project: p, designer: d))),
+      if (shown.any((p) => !p.onPlatform)) ...[
+        const SizedBox(height: 10),
+        Text('Shared by the studio. Not checked by BeSpoke.', style: bodyText(13, color: inkFaint)),
+      ],
       if (d.projects.isEmpty && loose.isNotEmpty) ...[
         GridView.count(
           crossAxisCount: 2,
@@ -572,20 +997,24 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
     final steps = market.steps;
     if (steps.isEmpty) return const SizedBox.shrink();
     return _Section('How it works', children: [
-      for (final (i, s) in steps.indexed) _Numbered(i + 1, s.$1, s.$2),
+      for (final (i, s) in steps.indexed)
+        Container(
+          decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
+          child: _Numbered(i + 1, s.$1, s.$2),
+        ),
     ]);
   }
 
   Widget _reviews(PublicDesigner d) => _Section('What homeowners say', children: [
     if (d.rating == null)
       SectionCard(
-        tinted: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('No BeSpoke reviews yet', style: bodyText(14.5, color: ink, weight: FontWeight.w600)),
+          Text('No BeSpoke reviews yet', style: bodyText(15.5, color: ink, weight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
             'Reviews appear after a BeSpoke project is handed over. Only those homeowners can review.',
-            style: bodyText(13.5),
+            style: bodyText(14),
           ),
         ]),
       )
@@ -608,35 +1037,31 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
     final rows = market.protection;
     if (rows.isEmpty) return const SizedBox.shrink();
     return _Section('How you’re protected', children: [
-      for (final r in rows)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(r.$1, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-            Text(r.$2, style: bodyText(13.5)),
-          ]),
-        ),
+      CheckList([for (final r in rows) (r.$1, r.$2)]),
     ]);
   }
 
   Widget _brands(PublicDesigner d) {
     final brands = d.page?.brands ?? const <String>[];
-    return _Section(brands.isEmpty ? 'Materials and brands' : 'Brands ${d.firstName} trusts', children: [
-      for (final b in brands)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(b, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-            if (d.page?.brandNotes[b] case final note?)
-              Text('“$note”', style: bodyText(13.5, style: FontStyle.italic)),
-          ]),
-        ),
-      InkWell(
-        onTap: () => _push(const KnowledgeCentreScreen()),
-        child: Text('Preferred brands · Knowledge Centre ›',
-            style: bodyText(13.5, color: terraDeep, weight: FontWeight.w600)),
-      ),
-    ]);
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text((brands.isEmpty ? 'Materials and brands' : 'Brands ${d.firstName} trusts').toUpperCase(),
+            style: bodyText(12, color: terra, weight: FontWeight.w700, letterSpacing: 1.4)),
+        const SizedBox(height: 6),
+        for (final b in brands)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(b, style: bodyText(15, color: ink, weight: FontWeight.w600)),
+              if (d.page?.brandNotes[b] case final note?)
+                Text('“$note”', style: bodyText(13.5, style: FontStyle.italic)),
+            ]),
+          ),
+        _Link(brands.isEmpty ? 'Preferred brands · Knowledge Centre' : 'Why these brands · Knowledge Centre',
+            onTap: () => _push(const KnowledgeCentreScreen())),
+      ]),
+    );
   }
 
   // ---- bottom bar ----
@@ -691,9 +1116,10 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
     }
     final format = market.formats.firstOrNull;
     return FlowBar(
-      note: format == null ? null : 'Free · ${format.minutes} minutes · up to 3 designers',
-      child: PrimaryButton(
-        label: format == null ? 'Book a consultation' : 'Book a ${format.label.toLowerCase()}',
+      alt: FlowChatButton(onPressed: () => openSupport(context)),
+      child: FlowCta(
+        label: 'Book a consultation',
+        sub: format == null ? null : 'Free ${format.minutes}-minute ${format.label.toLowerCase()}',
         onPressed: () => _push(BookConsultationScreen(designer: d)),
       ),
     );
@@ -727,50 +1153,59 @@ void _showIncluded(BuildContext context) => showModalBottomSheet<void>(
   },
 );
 
-class _HeartButton extends StatelessWidget {
-  final bool saved;
-  final bool overImage;
-  final VoidCallback? onPressed;
-  const _HeartButton({required this.saved, required this.overImage, required this.onPressed});
+enum _HookTone { good, mid, none }
+
+/// The fit verdict under the name: green fits, amber partly, tinted no brief.
+class _Hook extends StatelessWidget {
+  final String text;
+  final _HookTone tone;
+  final VoidCallback? onTap;
+  const _Hook(this.text, {required this.tone, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final button = IconButton(
-      tooltip: saved ? 'Remove from shortlist' : 'Save to shortlist',
-      icon: Icon(saved ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: saved ? terra : ink, size: 20),
-      onPressed: onPressed,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: overImage ? Material(color: bg.withValues(alpha: 0.92), shape: const CircleBorder(), child: button) : button,
+    final (bgColor, fg, dot, icon) = switch (tone) {
+      _HookTone.good => (goodSoft, good, good, Icons.check_rounded),
+      _HookTone.mid => (warnSoft, const Color(0xFF7A4E0E), warn, Icons.priority_high_rounded),
+      _HookTone.none => (surfaceTint, ink, terra, Icons.arrow_forward_rounded),
+    };
+    return InkWell(
+      onTap: onTap,
+      borderRadius: cardRadius,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(color: bgColor, borderRadius: cardRadius),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 20,
+            height: 20,
+            margin: const EdgeInsets.only(top: 1),
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            child: Icon(icon, size: 13, color: Colors.white),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: bodyText(14.5, color: fg, weight: FontWeight.w600, height: 1.4))),
+          if (onTap != null) Icon(Icons.chevron_right_rounded, size: 20, color: fg),
+        ]),
+      ),
     );
   }
 }
 
-class _Hook extends StatelessWidget {
-  final String text;
-  final bool good;
-  final bool arrow;
-  final VoidCallback? onTap;
-  const _Hook(this.text, {required this.good, this.arrow = false, this.onTap});
+/// "● New on BeSpoke" over a profile with no rating yet.
+class _NewPill extends StatelessWidget {
+  const _NewPill();
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: good ? goodSoft : surfaceTint, borderRadius: cardRadius),
-      child: Row(children: [
-        Icon(
-          arrow ? Icons.arrow_forward_rounded : good ? Icons.check_circle_outline_rounded : Icons.info_outline_rounded,
-          size: 17,
-          color: good ? const Color(0xFF3F6C51) : inkMuted,
-        ),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: bodyText(13.5, color: ink, weight: FontWeight.w600))),
-      ]),
-    ),
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+    decoration: const BoxDecoration(color: surfaceTint, borderRadius: pillRadius),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 6, height: 6, decoration: const BoxDecoration(color: terra, shape: BoxShape.circle)),
+      const SizedBox(width: 6),
+      Text('New on BeSpoke', style: bodyText(13, color: terraDeep, weight: FontWeight.w600, height: 1.3)),
+    ]),
   );
 }
 
@@ -799,7 +1234,7 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 28),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: display(19)),
+      Text(title, style: display(22, height: 1.25)),
       const SizedBox(height: 12),
       ...children,
     ]),
@@ -833,21 +1268,53 @@ class _Numbered extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      CircleAvatar(
-        radius: 12,
-        backgroundColor: surfaceTint,
-        child: Text('$number', style: bodyText(12, color: terraDeep, weight: FontWeight.w700, height: 1)),
-      ),
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Row(children: [
+      NumberDot(number),
       const SizedBox(width: 12),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-          if (body.isNotEmpty) Text(body, style: bodyText(13.5)),
+          Text(title, style: bodyText(15, color: ink, weight: FontWeight.w500, height: 1.35)),
+          if (body.isNotEmpty) Text(body, style: bodyText(13, color: inkFaint)),
         ]),
       ),
     ]),
+  );
+}
+
+/// Tinted circle with a step number.
+class NumberDot extends StatelessWidget {
+  final int number;
+  final double size;
+  const NumberDot(this.number, {super.key, this.size = 30});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: const BoxDecoration(color: surfaceTint, shape: BoxShape.circle),
+    child: Text('$number', style: bodyText(13, color: terraDeep, weight: FontWeight.w700, height: 1)),
+  );
+}
+
+/// "What's included ›": a 44 px tall text link in the deep terracotta.
+class _Link extends StatelessWidget {
+  final String text;
+  final VoidCallback onTap;
+  const _Link(this.text, {required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        widthFactor: 1,
+        child: Text('$text ›', style: bodyText(15, color: terraDeep, weight: FontWeight.w600)),
+      ),
+    ),
   );
 }
 
@@ -866,30 +1333,27 @@ class _ProjectCard extends StatelessWidget {
       p.society ?? p.locality,
     ].whereType<String>().join(' · ');
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(top: 18),
       child: InkWell(
         onTap: onTap,
         borderRadius: cardRadius,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           ClipRRect(
             borderRadius: cardRadius,
-            child: AspectRatio(
-              aspectRatio: 16 / 10,
+            child: SizedBox(
+              height: 200,
+              width: double.infinity,
               child: Stack(fit: StackFit.expand, children: [
                 netImage(p.cover),
-                if (!p.onPlatform) const Positioned(left: 10, top: 10, child: PhotoLabel('Shared by studio')),
                 if (p.photos.map((x) => x.film).nonNulls.firstOrNull case final film?)
-                  Positioned(
-                    left: 10,
-                    bottom: 10,
-                    child: PhotoLabel(film.badge.isEmpty ? '▶ Film' : '▶ ${film.badge}'),
-                  ),
+                  Positioned(left: 10, top: 10, child: PhotoBadge(film.badge.isEmpty ? 'Film' : film.badge, play: true)),
+                if (!p.onPlatform) const Positioned(left: 10, bottom: 10, child: PhotoBadge('Shared by studio')),
               ]),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(p.title, style: display(16)),
-          if (meta.isNotEmpty) Text(meta, style: bodyText(13)),
+          const SizedBox(height: 10),
+          Text(p.title, style: display(17, height: 1.3)),
+          if (meta.isNotEmpty) ...[const SizedBox(height: 2), Text(meta, style: bodyText(13.5, color: inkFaint))],
         ]),
       ),
     );
@@ -908,45 +1372,68 @@ class DesignerChecksScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final done = designer.checks.where((c) => c.verified).toList();
     final pending = designer.checks.where((c) => !c.verified).toList();
-    Widget row(DesignerCheck c) => Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SectionCard(
-        padding: const EdgeInsets.all(14),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.label, style: bodyText(14, color: ink, weight: FontWeight.w600)),
-              if (c.detail != null && !c.detail!.toLowerCase().contains(c.pendingLabel.toLowerCase()))
-                Text(c.detail!, style: bodyText(13)),
-            ]),
-          ),
-          c.verified ? const FlowPill.good('✓ Checked') : FlowPill.warn(c.pendingLabel),
-        ]),
-      ),
+    Widget group(String label, List<DesignerCheck> checks) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 18),
+        Kicker(label, color: inkMuted),
+        const SizedBox(height: 8),
+        SectionCard(
+          padding: EdgeInsets.zero,
+          child: Column(children: [
+            for (final (i, c) in checks.indexed)
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+                decoration: BoxDecoration(border: i == 0 ? null : const Border(top: hairline)),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(c.label, style: bodyText(15, color: ink, weight: FontWeight.w600, height: 1.35)),
+                      if (c.detail != null && !c.detail!.toLowerCase().contains(c.pendingLabel.toLowerCase()))
+                        Text(c.detail!, style: bodyText(13.5)),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  c.verified ? const FlowPill.good('✓ Current') : FlowPill(c.pendingLabel),
+                ]),
+              ),
+          ]),
+        ),
+      ],
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Checked by BeSpoke')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-        Text('Checks on ${designer.firstName}', style: display(24)),
-        const SizedBox(height: 6),
-        Text(
-          [
-            '${done.length} ${done.length == 1 ? 'check' : 'checks'} done',
-            if (pending.isNotEmpty) '${pending.length} not checked yet',
-          ].join(' · '),
-          style: bodyText(13.5),
+      appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
+        FlowHeader('Checks on ${designer.firstName}', kicker: 'Checked by BeSpoke'),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: const BoxDecoration(color: surfaceTint, borderRadius: cardRadius),
+          child: Row(children: [
+            Container(
+              width: 52,
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: pending.isEmpty ? good : terraDeep, shape: BoxShape.circle),
+              child: Icon(pending.isEmpty ? Icons.check_rounded : Icons.more_horiz_rounded, color: Colors.white, size: 28),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                [
+                  '${done.length} ${done.length == 1 ? 'check' : 'checks'} done',
+                  if (pending.isNotEmpty) '${pending.length} not checked yet',
+                ].join(' · '),
+                style: display(18, height: 1.35),
+              ),
+            ),
+          ]),
         ),
-        const SizedBox(height: 18),
-        for (final c in done) row(c),
-        if (pending.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          const MicroLabel('Declared by the studio, not checked yet'),
-          const SizedBox(height: 10),
-          for (final c in pending) row(c),
-        ],
+        if (done.isNotEmpty) group('Checked by BeSpoke', done),
+        if (pending.isNotEmpty) group('Declared by the studio, not checked yet', pending),
         if (market.legalLine != null) ...[
-          const SizedBox(height: 10),
-          Text(market.legalLine!, style: bodyText(12, color: inkFaint)),
+          const SizedBox(height: 12),
+          Text(market.legalLine!, style: bodyText(13, color: inkFaint)),
         ],
       ]),
     );
@@ -970,7 +1457,7 @@ class _DesignerReviewsScreenState extends State<DesignerReviewsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Reviews of ${widget.designer.firstName}')),
+    appBar: AppBar(leading: const FlowBack(), leadingWidth: 64),
     body: FutureBuilder<List<PublicReview>>(
       future: _future,
       builder: (context, snap) {
@@ -979,12 +1466,18 @@ class _DesignerReviewsScreenState extends State<DesignerReviewsScreen> {
           return ErrorView(userMessage(snap.error), onRetry: () => setState(() { _future = _load(); }));
         }
         final list = snap.data!;
-        return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
+        return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
+          FlowHeader('Reviews of ${widget.designer.firstName}'),
+          const SizedBox(height: 14),
           if (list.isEmpty)
-            const EmptyState(
-              icon: Icons.rate_review_outlined,
-              title: 'No BeSpoke reviews yet',
-              message: 'Reviews appear after a BeSpoke project is handed over.',
+            SectionCard(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('No BeSpoke reviews yet', style: bodyText(15.5, color: ink, weight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text('Reviews appear after a BeSpoke project is handed over. Only those homeowners can review.',
+                    style: bodyText(14)),
+              ]),
             ),
           for (final r in list)
             Padding(
@@ -1019,11 +1512,22 @@ class _DesignerReviewsScreenState extends State<DesignerReviewsScreen> {
           const SizedBox(height: 8),
           Text(
             'Only homeowners with a finished BeSpoke project can leave a review, and only with their consent to publish.',
-            style: bodyText(12, color: inkFaint),
+            style: bodyText(13, color: inkFaint),
           ),
-          if (widget.designer.google != null) ...[
+          if (widget.designer.google case final g?) ...[
             const SizedBox(height: 18),
-            GoogleRatingLine(widget.designer.google!),
+            SectionCard(
+              onTap: g.url == null ? null : () => openExternal(context, g.url!),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('Google reviews', style: bodyText(15, color: ink, weight: FontWeight.w600))),
+                  Text('★ ${g.rating.toStringAsFixed(1)} · ${g.count}', style: bodyText(15, color: ink)),
+                ]),
+                const SizedBox(height: 6),
+                Text('Shown as Google shows them. Not part of the BeSpoke rating.', style: bodyText(13, color: inkFaint)),
+              ]),
+            ),
           ],
         ]);
       },

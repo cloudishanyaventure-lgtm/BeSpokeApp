@@ -5,6 +5,7 @@ import '../market.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/film.dart';
+import '../widgets/native.dart';
 import '../widgets/widgets.dart';
 import 'designer_profile_screen.dart';
 import 'discover_screens.dart';
@@ -77,23 +78,29 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
       ];
       return Scaffold(
         appBar: AppBar(
+          leading: const FlowBack(),
+          leadingWidth: 64,
           actions: [
-            ShareButton(
-              '${p.title} on BeSpoke: https://bespokedesign.in/projects/${p.id}',
+            RoundIconButton(
+              icon: Icons.ios_share_rounded,
+              tooltip: 'Share',
+              onPressed: () => shareText(
+                context,
+                '${p.title} on BeSpoke: https://bespokedesign.in/projects/${p.id}',
+              ),
             ),
+            const SizedBox(width: 16),
           ],
         ),
         body: ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
             if (pairs.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                child: BeforeAfter(
-                  before: pairs.first.$2,
-                  after: pairs.first.$3,
-                  room: pairs.first.$1,
-                ),
+              BeforeAfter(
+                before: pairs.first.$2,
+                after: pairs.first.$3,
+                room: pairs.first.$1,
+                fullBleed: true,
               )
             else if (photos.isNotEmpty)
               AspectRatio(
@@ -120,7 +127,7 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                                     Positioned(
                                       left: 12,
                                       bottom: 12,
-                                      child: PhotoLabel(x.caption ?? x.room!),
+                                      child: PhotoBadge(x.caption ?? x.room!),
                                     ),
                                 ],
                               ),
@@ -130,7 +137,7 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                     Positioned(
                       right: 12,
                       bottom: 12,
-                      child: PhotoLabel('${_photo + 1} / ${photos.length}'),
+                      child: PhotoBadge('${_photo + 1} / ${photos.length}'),
                     ),
                   ],
                 ),
@@ -142,7 +149,13 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(p.title, style: display(24, height: 1.2)),
+                  p.onPlatform
+                      ? const FlowPill.good('✓ Handed over on BeSpoke')
+                      : const _NoticePill(
+                          'Shared by the studio. Not checked by BeSpoke.',
+                        ),
+                  const SizedBox(height: 14),
+                  Text(p.title, style: display(26, height: 1.25)),
                   const SizedBox(height: 4),
                   Text(
                     [
@@ -150,28 +163,23 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                       p.locality,
                       p.city,
                     ].whereType<String>().join(', '),
-                    style: bodyText(13.5),
+                    style: bodyText(15, color: inkFaint),
                   ),
-                  const SizedBox(height: 8),
-                  p.onPlatform
-                      ? const FlowPill.good('✓ Handed over on BeSpoke')
-                      : Text(
-                          'Shared by the studio. Not checked by BeSpoke.',
-                          style: bodyText(12.5, color: inkFaint),
-                        ),
                   if (facts.isNotEmpty) ...[
                     const SizedBox(height: 18),
                     Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         for (final f in facts)
                           Container(
-                            width: (MediaQuery.sizeOf(context).width - 60) / 3,
-                            padding: const EdgeInsets.all(10),
+                            width: (MediaQuery.sizeOf(context).width - 56) / 3,
+                            constraints: const BoxConstraints(minHeight: 76),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
                             decoration: const BoxDecoration(
-                              color: surfaceTint,
+                              color: surface,
                               borderRadius: cardRadius,
+                              border: Border.fromBorderSide(hairline),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,9 +189,10 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                                 Text(
                                   f.$2,
                                   style: bodyText(
-                                    13.5,
+                                    15,
                                     color: ink,
                                     weight: FontWeight.w600,
+                                    height: 1.35,
                                   ),
                                 ),
                               ],
@@ -197,7 +206,7 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                     const SizedBox(height: 22),
                     Text(
                       pairs.length > 1 ? 'Before and after' : 'More photos',
-                      style: display(16),
+                      style: display(19),
                     ),
                     const SizedBox(height: 10),
                     for (final pr in pairs.skip(1))
@@ -230,21 +239,19 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                       ),
                   ],
                   for (final s in story) ...[
-                    const SizedBox(height: 18),
-                    Text(s.$1, style: display(16)),
-                    const SizedBox(height: 4),
-                    Text(s.$2, style: bodyText(14.5, color: ink)),
+                    const SizedBox(height: 22),
+                    Kicker(s.$1),
+                    const SizedBox(height: 6),
+                    Text(s.$2, style: bodyText(16, color: ink, height: 1.5)),
                   ],
                   if (p.brands.isNotEmpty) ...[
-                    const SizedBox(height: 22),
-                    Text('Brands used', style: display(16)),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 24),
+                    const Kicker('Brands used'),
+                    const SizedBox(height: 10),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final b in p.brands) Chip(label: Text(b)),
-                      ],
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [for (final b in p.brands) OutlineTag(b)],
                     ),
                     const SizedBox(height: 6),
                     InkWell(
@@ -268,17 +275,32 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
                     SectionCard(
                       // Opened from the profile, so going back is "See profile".
                       onTap: () => Navigator.of(context).pop(),
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(18),
                       child: Row(
                         children: [
-                          FlowAvatar(d.name, d.avatarUrl),
-                          const SizedBox(width: 12),
+                          FlowAvatar(d.name, d.avatarUrl, radius: 26),
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const MicroLabel('Designed by'),
-                                Text(d.name, style: display(16)),
+                                Text(
+                                  'Designed by',
+                                  style: bodyText(13.5, color: inkFaint),
+                                ),
+                                Text(
+                                  d.name,
+                                  style: bodyText(
+                                    16,
+                                    color: ink,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                                if ([d.companyName, d.city].nonNulls.isNotEmpty)
+                                  Text(
+                                    [d.companyName, d.city].nonNulls.join(' · '),
+                                    style: bodyText(13.5, color: inkFaint),
+                                  ),
                               ],
                             ),
                           ),
@@ -301,5 +323,41 @@ class _ShowcaseProjectScreenState extends State<ShowcaseProjectScreen> {
         ),
       );
     },
+  );
+}
+
+/// White pill with a terracotta dot: a plain notice about where a photo came from.
+class _NoticePill extends StatelessWidget {
+  final String text;
+  const _NoticePill(this.text);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+    decoration: const BoxDecoration(
+      color: surface,
+      borderRadius: pillRadius,
+      border: Border.fromBorderSide(hairline),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: const BoxDecoration(
+            color: terra,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            text,
+            style: bodyText(13.5, color: terraDeep, weight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
   );
 }

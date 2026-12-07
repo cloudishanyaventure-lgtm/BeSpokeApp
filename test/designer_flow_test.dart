@@ -140,19 +140,21 @@ void main() {
           loadShortlist: () async => shortlist({'max': 3, 'entries': []}),
         ),
       );
-      expect(find.text('11 years'), findsOneWidget);
-      expect(find.text('self-reported'), findsOneWidget);
+      expect(find.text('11'), findsOneWidget);
+      expect(find.text('years · self-reported'), findsOneWidget);
       expect(find.text('38 verified reviews'), findsNWidgets(2));
-      expect(find.text('Checked by BeSpoke · Identity'), findsOneWidget); // declared check is not listed as done
+      expect(find.text('Checked by BeSpoke: Identity'), findsOneWidget); // declared check is not listed as done
       // The mismatch is said once, with the way out.
-      expect(find.text('Ananya takes 2BHK homes and up · yours is a 1BHK See who fits ›'), findsOneWidget);
+      expect(find.text('Ananya takes 2BHK homes and up · yours is a 1BHK See who fits'), findsOneWidget);
       expect(find.text('Right for your home?'), findsOneWidget);
-      expect(find.text('₹8 L–₹16 L · 38 on BeSpoke'), findsOneWidget);
+      expect(find.text('₹8 L–₹16 L'), findsOneWidget);
+      expect(find.text('38 on BeSpoke'), findsOneWidget);
       expect(find.text('December 2026'), findsOneWidget);
       expect(find.text('Shared by studio'), findsOneWidget);
-      expect(find.text('Book a site visit'), findsOneWidget);
+      expect(find.text('Book a consultation'), findsOneWidget);
+      expect(find.text('Free 60-minute site visit'), findsOneWidget);
 
-      await tester.tap(find.text('Checked by BeSpoke · Identity'));
+      await tester.tap(find.text('Checked by BeSpoke: Identity'));
       await tester.pumpAndSettle();
       expect(find.text('1 check done · 1 not checked yet'), findsOneWidget);
       // A membership is the studio's own claim, not a certificate in review.
@@ -178,7 +180,7 @@ void main() {
       expect(find.text("Couldn't load the full profile."), findsOneWidget);
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
-      expect(find.text('11 years'), findsOneWidget);
+      expect(find.text('years · self-reported'), findsOneWidget);
     });
 
     testWidgets('bottom bar follows the project state', (tester) async {
@@ -238,7 +240,7 @@ void main() {
       },
     });
     await pump(tester, DesignerProfileScreen(designer: d, load: (_) async => d, loadShortlist: () async => null));
-    expect(find.text('Brands Ananya trusts'), findsOneWidget);
+    expect(find.text('BRANDS ANANYA TRUSTS'), findsOneWidget);
     expect(find.text('“Smooth for painted shutters.”'), findsOneWidget);
     expect(find.text('Warm minimal'), findsOneWidget);
     expect(find.text('Modular kitchens'), findsOneWidget);
@@ -308,12 +310,12 @@ void main() {
     testWidgets('brands carry designer quotes; search reloads; guides open', (tester) async {
       final queries = <String?>[];
       await pump(tester, KnowledgeCentreScreen(load: ({q}) async { queries.add(q); return data; }));
-      expect(find.text('“Under every sink, no exceptions.” — Ananya Rao'), findsOneWidget);
+      expect(find.text('“Under every sink, no exceptions.” Ananya Rao'), findsOneWidget);
       expect(find.text('4 min read'), findsOneWidget);
-      // Guides come before the list; a brand with a reason before a bare name.
+      // Brands first, guides after (as in v6); a brand with a reason before a bare name.
       double top(String t) => tester.getTopLeft(find.text(t)).dy;
-      expect(top('BWP vs MR plywood'), lessThan(top('Century Ply')));
       expect(top('Century Ply'), lessThan(top('Archidply')));
+      expect(top('Archidply'), lessThan(top('BWP vs MR plywood')));
       expect(find.textContaining(RegExp(r'used by|\d+ designers|popular', caseSensitive: false)), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'hettich');
@@ -467,7 +469,7 @@ void main() {
       await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
       expect(find.text('Ananya hasn’t sent the summary yet'), findsOneWidget);
       expect(find.text('See your shortlist'), findsOneWidget);
-      expect(find.text('Ask BeSpoke a question'), findsOneWidget);
+      expect(find.byTooltip('Message'), findsOneWidget); // questions go to BeSpoke support
     });
 
     testWidgets('summary shows non-binding estimate', (tester) async {
@@ -477,7 +479,8 @@ void main() {
       });
       await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
       expect(find.text('Ananya’s summary'), findsOneWidget);
-      expect(find.text('₹13.4 L–₹14.8 L · not binding'), findsOneWidget);
+      expect(find.text('₹13.4 L–₹14.8 L'), findsOneWidget);
+      expect(find.text('From your call · not binding'), findsOneWidget);
     });
 
     testWidgets('a declined booking leads back to other designers', (tester) async {
@@ -511,7 +514,7 @@ void main() {
       );
       expect(find.text('Shared with Ananya only after the visit is confirmed.'), findsOneWidget);
       // A taken slot can't be picked.
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '12:30')).onSelected, isNull);
+      expect(tester.widget<InkWell>(find.ancestor(of: find.text('12:30'), matching: find.byType(InkWell))).onTap, isNull);
       await tester.tap(find.text('11:00'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Request Thu 3 Dec, 11:00'));
@@ -607,13 +610,13 @@ void main() {
     testWidgets('UK shows the deadline, then each cancellation state', (tester) async {
       setMarketForTesting('GB');
       await show(tester, journey({'cancelUntil': '2026-12-04T12:00:00Z'}));
-      expect(find.text('YOU CAN CANCEL UNTIL'), findsOneWidget);
-      expect(find.text('Changed your mind? Cancel ›'), findsOneWidget);
+      expect(find.textContaining('You can cancel until', findRichText: true), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
 
       // The deadline has passed: no cancel action.
       await show(tester, journey({'cancelUntil': '2026-11-30T12:00:00Z'}));
       expect(find.textContaining('The cancellation period ended on'), findsOneWidget);
-      expect(find.text('Changed your mind? Cancel ›'), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
 
       await show(tester, journey({'cancellation': {'status': 'REQUESTED', 'requestedAt': '2026-12-01T09:00:00Z'}}));
       expect(find.text('Cancellation requested'), findsOneWidget);
