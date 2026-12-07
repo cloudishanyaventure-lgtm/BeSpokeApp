@@ -5,9 +5,9 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/native.dart';
 import '../widgets/widgets.dart';
-import 'brief_wizard_screen.dart';
 import 'curated_screens.dart';
 import 'designer_profile_screen.dart';
+import 'knowledge_screens.dart';
 import 'workspace_screen.dart' show FadeSlideIn;
 
 /// Back button on a cream disc so it stays legible over cover photos.
@@ -136,7 +136,8 @@ class DesignerScreen extends StatelessWidget {
 // ---- studio profile ------------------------------------------------------------
 
 /// "View Portfolio": the card's data renders at once; the profile call adds
-/// the team.
+/// the team. Same honesty rules as the designer profile: no rating until a
+/// reviewed handover, the studio's own claims labelled as declared.
 class StudioScreen extends StatefulWidget {
   final PublicStudio studio;
   final Future<PublicStudio> Function(String slug)? load;
@@ -147,6 +148,9 @@ class StudioScreen extends StatefulWidget {
 
 class _StudioScreenState extends State<StudioScreen> {
   late final Future<PublicStudio> _full = (widget.load ?? Api.publicStudio)(widget.studio.slug);
+  final _teamKey = GlobalKey();
+
+  void _push(Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
 
   @override
   Widget build(BuildContext context) => FutureBuilder<PublicStudio>(
@@ -160,6 +164,19 @@ class _StudioScreenState extends State<StudioScreen> {
         if ((st.teamSize ?? 0) > 0) 'Team of ${st.teamSize}',
       ];
       return Scaffold(
+        bottomNavigationBar: st.designers.isEmpty
+            ? null
+            : FlowBar(
+                note: 'Book a free first conversation with any of them.',
+                child: PrimaryButton(
+                  label: st.designers.length == 1 ? 'Meet the designer' : 'Choose a designer',
+                  onPressed: () => Scrollable.ensureVisible(
+                    _teamKey.currentContext!,
+                    duration: const Duration(milliseconds: 350),
+                    curve: Curves.easeOut,
+                  ),
+                ),
+              ),
         body: CustomScrollView(slivers: [
           SliverAppBar(
             pinned: true,
@@ -184,15 +201,18 @@ class _StudioScreenState extends State<StudioScreen> {
                   ),
               ]),
               const SizedBox(height: 4),
-              StudioRating(st.rating, st.ratingCount, size: 14),
-              Accreditation(st.accreditation),
+              st.rating == null
+                  ? Text('No BeSpoke reviews yet', style: bodyText(13.5, color: inkFaint, weight: FontWeight.w600))
+                  : StudioRating(st.rating, st.ratingCount, size: 14),
+              if (st.accreditation != null) ...[
+                Accreditation(st.accreditation),
+                Text('Declared by the studio', style: bodyText(12, color: inkFaint)),
+              ],
               // The tagline is About's first sentence; skip it when About is shown right below.
               if (st.tagline != null && !(st.about ?? '').trim().startsWith(st.tagline!.trim())) ...[
                 const SizedBox(height: 6),
                 Text(st.tagline!, style: bodyText(14.5, color: ink, style: FontStyle.italic)),
               ],
-              if (st.leadName != null)
-                Text([st.leadName, st.leadTitle].whereType<String>().join(' • '), style: bodyText(14, color: inkMuted)),
               if (meta.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(meta.join(' · '), style: bodyText(13)),
@@ -205,21 +225,41 @@ class _StudioScreenState extends State<StudioScreen> {
                 const SizedBox(height: 14),
                 Text(st.about!, style: bodyText(14.5, color: ink)),
               ],
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: terraDeep, padding: EdgeInsets.zero),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => CuratedSpacesScreen(studio: st.slug)),
-                  ),
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                  label: const Text('Designs from this studio'),
+              if (st.designers.isNotEmpty) ...[
+                const SizedBox(height: 28),
+                Text(
+                  st.designers.length == 1 ? 'Your designer at ${st.name}' : 'Choose a designer at ${st.name}',
+                  key: _teamKey,
+                  style: display(19),
                 ),
-              ),
+                const SizedBox(height: 12),
+                for (final d in st.designers)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: SectionCard(
+                      padding: const EdgeInsets.all(14),
+                      onTap: () => _push(DesignerScreen(designer: d)),
+                      child: Row(children: [
+                        FlowAvatar(d.name, d.avatarUrl),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(d.name, style: display(16)),
+                            if (d.title != null) Text(d.title!, style: bodyText(13)),
+                            if (presenceLine(d) case final presence?)
+                              Text(presence, style: bodyText(12.5, color: d.online ? good : inkFaint)),
+                          ]),
+                        ),
+                        Text('View profile ›', style: bodyText(13, color: terraDeep, weight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ),
+              ],
               if (st.portfolioUrls.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                const MicroLabel('PORTFOLIO'),
+                Text('Work by ${st.name}', style: display(19)),
+                const SizedBox(height: 4),
+                Text('Photos shared by the studio. Not checked by BeSpoke.', style: bodyText(12.5, color: inkFaint)),
                 const SizedBox(height: 12),
                 for (final url in st.portfolioUrls)
                   Padding(
@@ -240,28 +280,25 @@ class _StudioScreenState extends State<StudioScreen> {
                     ),
                   ),
               ],
-              if (st.designers.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                const MicroLabel('THE TEAM'),
-                const SizedBox(height: 8),
-                for (final d in st.designers)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: d.avatarUrl == null
-                        ? InitialsAvatar(d.name)
-                        : CircleAvatar(foregroundImage: NetworkImage(fileUrl(d.avatarUrl))),
-                    title: Text(d.name, style: bodyText(14.5, color: ink, weight: FontWeight.w600)),
-                    subtitle: d.title == null ? null : Text(d.title!),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: inkFaint),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => DesignerScreen(designer: d)),
-                    ),
-                  ),
-              ],
-              if (Api.selectedLeadId.value != null) ...[
-                const SizedBox(height: 24),
-                PrimaryButton(label: 'Start 2-min Project Brief', onPressed: () => openBriefWizard(context)),
-              ],
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: terraDeep, padding: EdgeInsets.zero),
+                  onPressed: () => _push(CuratedSpacesScreen(studio: st.slug)),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                  label: const Text('3D designs from this studio'),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: terraDeep, padding: EdgeInsets.zero),
+                  onPressed: () => _push(const KnowledgeCentreScreen()),
+                  icon: const Icon(Icons.menu_book_outlined, size: 18),
+                  label: const Text('Preferred brands · Knowledge Centre'),
+                ),
+              ),
             ]),
           ),
         ]),

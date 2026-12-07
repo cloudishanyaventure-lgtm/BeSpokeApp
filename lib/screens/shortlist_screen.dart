@@ -62,8 +62,10 @@ typedef CompareRow = ({String label, List<String> values});
       ],
     ),
   ];
+  // A row nobody has a value for yet says nothing at all: leave it out.
+  final known = rows.where((r) => r.values.any((v) => v != '—')).toList();
   bool identical(CompareRow r) => entries.length > 1 && r.values.toSet().length == 1;
-  return (shown: rows.where((r) => !identical(r)).toList(), same: rows.where(identical).toList());
+  return (shown: known.where((r) => !identical(r)).toList(), same: known.where(identical).toList());
 }
 
 // ---- shortlist ----------------------------------------------------------------
@@ -90,6 +92,22 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
 
   void _push(Widget screen) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen)).then((_) => _reload());
+
+  void _continue(ShortlistEntry picked, List<ShortlistEntry> entries) => _push(
+    ChooseConfirmScreen(entry: picked, others: entries.where((e) => e != picked).toList(), choose: widget.choose),
+  );
+
+  /// Keep the other bookings and come back after them.
+  void _wait(List<ShortlistEntry> pending) {
+    setState(() { _pick = null; });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(
+        'Your ${pending.length == 1 ? 'booking' : 'bookings'} with '
+        '${pending.map((e) => e.designer.firstName).join(' and ')} ${pending.length == 1 ? 'stays' : 'stay'}. '
+        'Compare again after the call.',
+      ),
+    ));
+  }
 
   Future<void> _remove(ShortlistEntry e) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -127,16 +145,12 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
         bottomNavigationBar: entries.isEmpty
             ? null
             : FlowBar(
-                note: 'We let the others know politely. You confirm on the next step.',
+                note: entries.length > 1
+                    ? 'We let the others know politely. You confirm on the next step.'
+                    : 'You confirm on the next step.',
                 child: PrimaryButton(
                   label: picked == null ? 'Choose a designer' : 'Continue with ${picked.designer.firstName}',
-                  onPressed: picked == null
-                      ? null
-                      : () => _push(ChooseConfirmScreen(
-                          entry: picked,
-                          others: entries.where((e) => e != picked).toList(),
-                          choose: widget.choose,
-                        )),
+                  onPressed: picked == null ? null : () => _continue(picked, entries),
                 ),
               ),
         body: entries.isEmpty
@@ -185,6 +199,7 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: _Column(
+                single: entries.length == 1,
                 e,
                 picked: _pick == e.designer.id,
                 onPick: () => setState(() { _pick = _pick == e.designer.id ? null : e.designer.id; }),
@@ -237,11 +252,32 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
         SectionCard(
           tinted: true,
           padding: const EdgeInsets.all(14),
-          child: Text(
-            'Choosing now cancels your booking with '
-            '${cancelled.map((e) => e.designer.firstName).join(' and ')}, at no cost.',
-            style: bodyText(13.5, color: ink),
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              [
+                for (final e in cancelled)
+                  '${e.designer.firstName}’s ${e.consultation!.isVisit ? 'visit' : 'call'} is '
+                      '${formatSlot(e.consultation!.slotAt)}.',
+              ].join(' '),
+              style: bodyText(14, color: ink, weight: FontWeight.w600),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Decide now, or wait for that call? Deciding now cancels it, at no cost.',
+              style: bodyText(13.5),
+            ),
+            const SizedBox(height: 12),
+            DecisionButtons(
+              primary: PrimaryButton(
+                label: 'Decide now',
+                onPressed: () => _continue(entries.firstWhere((e) => e.designer.id == _pick), entries),
+              ),
+              secondary: OutlineButton(
+                label: 'Wait for ${cancelled.first.designer.firstName}',
+                onPressed: () => _wait(cancelled),
+              ),
+            ),
+          ]),
         ),
       ],
     ]);
@@ -255,6 +291,7 @@ class _Column extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback? onBooking;
   final VoidCallback onRemove;
+  final bool single;
   const _Column(
     this.e, {
     required this.picked,
@@ -262,6 +299,7 @@ class _Column extends StatelessWidget {
     required this.onOpen,
     required this.onBooking,
     required this.onRemove,
+    this.single = false,
   });
 
   @override
@@ -274,7 +312,11 @@ class _Column extends StatelessWidget {
         child: Column(children: [
           photo == null
               ? FlowAvatar(d.name, d.avatarUrl, radius: 30)
-              : ClipRRect(borderRadius: cardRadius, child: AspectRatio(aspectRatio: 1, child: netImage(photo))),
+              // One column spans the screen: keep its photo a banner, not a square.
+              : ClipRRect(
+                  borderRadius: cardRadius,
+                  child: AspectRatio(aspectRatio: single ? 16 / 9 : 1, child: netImage(photo)),
+                ),
           const SizedBox(height: 8),
           Text(d.firstName, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(15)),
           if (d.companyName != null)

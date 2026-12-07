@@ -1562,6 +1562,9 @@ class Consultation {
   /// REQUESTED | CONFIRMED | DONE | DECLINED | CANCELLED
   final String status;
   final DateTime? slotAt;
+
+  /// The same moment as a real instant (UTC), for calendars.
+  final DateTime? slotInstant;
   final int durationMin;
   final String? meetingUrl;
 
@@ -1580,6 +1583,7 @@ class Consultation {
       format = (j['format'] ?? 'VIDEO') as String,
       status = (j['status'] ?? 'REQUESTED') as String,
       slotAt = wallTime(j['slotAt']),
+      slotInstant = j['slotAt'] is String ? DateTime.tryParse(j['slotAt'] as String)?.toUtc() : null,
       durationMin = j['durationMin'] is num ? _int(j['durationMin']) : 30,
       meetingUrl = _text(j['meetingUrl']),
       proposedAt = wallTime(j['proposedAt']),

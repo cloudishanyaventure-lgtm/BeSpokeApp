@@ -397,9 +397,10 @@ class _DesignerProfileScreenState extends State<DesignerProfileScreen> {
           ? ('No BeSpoke reviews yet', 'New on BeSpoke')
           : ('★ ${d.rating!.toStringAsFixed(1)}', '${d.ratingCount ?? 0} verified reviews'),
       if (d.yearsExperience != null) ('${d.yearsExperience} years', 'self-reported'),
-      d.homesOnPlatform > 0
-          ? ('${d.homesOnPlatform}', 'homes on BeSpoke')
-          : ('${d.sharedHomes}', 'homes shared by studio'),
+      if (d.homesOnPlatform > 0)
+        ('${d.homesOnPlatform}', 'homes on BeSpoke')
+      else if (d.sharedHomes > 0)
+        ('${d.sharedHomes}', 'homes shared by studio'),
     ];
     return Padding(
       padding: const EdgeInsets.only(top: 20),

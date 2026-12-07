@@ -7,6 +7,7 @@ import 'package:bespoke_customer/models.dart';
 import 'package:bespoke_customer/screens/consultation_screens.dart';
 import 'package:bespoke_customer/screens/designer_profile_screen.dart';
 import 'package:bespoke_customer/screens/designer_search_screen.dart';
+import 'package:bespoke_customer/screens/discover_screens.dart' show StudioScreen;
 import 'package:bespoke_customer/screens/knowledge_screens.dart';
 import 'package:bespoke_customer/screens/showcase_project_screen.dart';
 import 'package:bespoke_customer/widgets/film.dart';
@@ -313,6 +314,47 @@ void main() {
     expect(find.text('You’re booked with Ananya'), findsOneWidget);
   });
 
+  testWidgets('no homes means no homes cell, not "0 homes"', (tester) async {
+    await pump(tester, DesignerProfileScreen(designer: _bare, load: (_) async => _bare, loadShortlist: () async => null));
+    expect(find.textContaining('homes shared by studio'), findsNothing);
+    expect(find.text('0'), findsNothing);
+  });
+
+  testWidgets('a confirmed booking offers Add to calendar; a visit today gets a door card', (tester) async {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final today = '${now.year}-${two(now.month)}-${two(now.day)}T23:00:00+05:30';
+    final c = booking({'status': 'CONFIRMED', 'slotAt': today, 'address': 'Flat 1204, Lakeside'});
+    await pump(tester, BookingStatusScreen(consultation: c, load: (_) async => c));
+    expect(find.text('Add to calendar'), findsOneWidget);
+    expect(find.text('Ananya visits today at 23:00'), findsOneWidget);
+    expect(find.text('Tell your building or society security to expect Ananya'), findsOneWidget);
+
+    final later = booking({'status': 'CONFIRMED'});
+    await pump(tester, BookingStatusScreen(key: UniqueKey(), consultation: later, load: (_) async => later));
+    expect(find.textContaining('visits today'), findsNothing);
+  });
+
+  testWidgets('studio page: honest rating, declared accreditation, team to choose from', (tester) async {
+    final studio = PublicStudio.fromJson({
+      'id': 1,
+      'name': 'PK Architect',
+      'slug': 'pk',
+      'accreditation': 'IIID member',
+      'designers': [
+        {'id': 6, 'name': 'Payal Khandelwal', 'title': 'Director', 'replyHours': 4},
+      ],
+    });
+    await pump(tester, StudioScreen(studio: studio, load: (_) async => studio));
+    expect(find.text('No BeSpoke reviews yet'), findsOneWidget);
+    expect(find.text('New studio'), findsNothing);
+    expect(find.text('Declared by the studio'), findsOneWidget);
+    expect(find.byIcon(Icons.verified_outlined), findsNothing); // not KYC-verified
+    expect(find.text('Your designer at PK Architect'), findsOneWidget);
+    expect(find.text('Usually replies within 4 h'), findsOneWidget);
+    expect(find.text('Meet the designer'), findsOneWidget);
+  });
+
   group('search', () {
     testWidgets('no brief, and the fourth save shows the server reason', (tester) async {
       final result = DesignerSearch([_bare, designer({'id': 8, 'name': 'Priya Menon', 'fit': {'level': 'FIT', 'likeYours': 4}})]);
@@ -434,7 +476,35 @@ void main() {
     test('rows that are the same for everyone are hidden and named', () {
       final rows = compareRows(shortlist({'entries': entries}).entries);
       expect(rows.shown.map((r) => r.label), ['Fit']);
-      expect(rows.same.map((r) => r.label), containsAll(['Rating', 'Design fee']));
+      expect(rows.same.map((r) => r.label), ['Rating']);
+      // Nobody has a fee or estimate yet: not shown, not listed as "same".
+      expect([...rows.shown, ...rows.same].map((r) => r.label), isNot(contains('Design fee')));
+    });
+
+    testWidgets('picking one while another call is booked asks: decide now or wait', (tester) async {
+      final booked = [
+        {'designer': {'id': 7, 'name': 'Ananya Rao'}, 'status': 'CALL_DONE'},
+        {
+          'designer': {'id': 8, 'name': 'Priya Menon'},
+          'status': 'CALL_BOOKED',
+          'consultation': {'id': 4, 'designerId': 8, 'status': 'CONFIRMED', 'format': 'SITE_VISIT', 'slotAt': '2026-12-14T11:00:00+05:30'},
+        },
+      ];
+      await pump(tester, ShortlistScreen(load: () async => shortlist({'max': 3, 'entries': booked})));
+      await tester.tap(find.text('Choose').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Priya’s visit is Mon 14 Dec, 11:00.'), findsOneWidget);
+      await tester.tap(find.text('Wait for Priya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your booking with Priya stays. Compare again after the call.'), findsOneWidget);
+      expect(find.text('Choose a designer'), findsOneWidget); // pick cleared
+
+      await tester.tap(find.text('Choose').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Decide now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Work with Ananya?'), findsOneWidget);
+      expect(find.textContaining('Your booking with Priya is cancelled'), findsOneWidget);
     });
 
     testWidgets('statuses, and choosing without a call', (tester) async {

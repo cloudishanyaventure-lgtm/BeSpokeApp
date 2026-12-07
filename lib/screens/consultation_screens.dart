@@ -462,9 +462,55 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
     ..._manage(),
   ];
 
+  /// Google Calendar's "add event" page: opens in the Calendar app where
+  /// installed, else the browser. No calendar permission or package needed.
+  String? _calendarUrl() {
+    final start = _c.slotInstant;
+    if (start == null) return null;
+    String stamp(DateTime d) => '${d.toIso8601String().replaceAll(RegExp(r'[-:]'), '').split('.').first}Z';
+    final end = start.add(Duration(minutes: _c.durationMin));
+    return Uri.https('calendar.google.com', '/calendar/render', {
+      'action': 'TEMPLATE',
+      'text': '${_c.isVisit ? 'Site visit' : 'Video call'} with ${_c.designerName} (BeSpoke)',
+      'dates': '${stamp(start)}/${stamp(end)}',
+      'details': _c.meetingUrl == null ? 'Your BeSpoke consultation.' : 'Join: ${_c.meetingUrl}',
+      'location': ?(_c.isVisit ? _c.address : _c.meetingUrl),
+    }).toString();
+  }
+
+  /// A visit happening today: what the homeowner needs at the door.
+  Widget _visitToday() {
+    final at = _c.slotAt!;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: SectionCard(
+        background: goodSoft,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${_c.firstName} visits today at ${clock(at)}', style: display(17)),
+          if (_c.address != null) ...[const SizedBox(height: 4), Text(_c.address!, style: bodyText(13.5, color: ink))],
+          const SizedBox(height: 10),
+          _Bullet('Tell your building or society security to expect ${_c.firstName}'),
+          const _Bullet('Keep the floor plan and any building rules handy'),
+          const _Bullet('Running late or need to move it? Reschedule below'),
+        ]),
+      ),
+    );
+  }
+
   List<Widget> _confirmed() => [
     _head(Icons.check_circle_outline_rounded, good, 'You’re booked with ${_c.firstName}'),
     _when(),
+    if (_c.isVisit && _c.slotAt != null && DateUtils.isSameDay(_c.slotAt, DateTime.now())) _visitToday(),
+    if (_calendarUrl() case final url?)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: terraDeep, padding: EdgeInsets.zero),
+          onPressed: () => openExternal(context, url),
+          icon: const Icon(Icons.event_available_outlined, size: 18),
+          label: const Text('Add to calendar'),
+        ),
+      ),
     const SizedBox(height: 20),
     Text('How to join', style: display(17)),
     const SizedBox(height: 6),
