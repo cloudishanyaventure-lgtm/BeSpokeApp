@@ -425,6 +425,25 @@ void main() {
       expect(find.text('Thu 3 Dec, 11:00'), findsOneWidget);
     });
 
+    testWidgets('a new request goes back home after a moment', (tester) async {
+      final c = booking({});
+      await pump(tester, Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => BookingStatusScreen(consultation: c, load: (_) async => c, goHome: true),
+          )),
+          child: const Text('home'),
+        ),
+      ));
+      await tester.tap(find.text('home'));
+      await tester.pumpAndSettle();
+      expect(find.text('Request sent'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Request sent'), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+    });
+
     testWidgets('a proposed time can be accepted', (tester) async {
       final c = booking({'proposedAt': '2026-12-04T15:00:00+05:30'});
       Api.configureForTesting(

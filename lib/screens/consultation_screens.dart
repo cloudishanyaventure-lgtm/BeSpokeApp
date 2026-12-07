@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -110,7 +112,7 @@ class _BookConsultationScreenState extends State<BookConsultationScreen> {
               slotAt: slot.at,
               address: _needsAddress ? address : null,
             );
-      nav.pushReplacement(MaterialPageRoute(builder: (_) => BookingStatusScreen(consultation: booked)));
+      nav.pushReplacement(MaterialPageRoute(builder: (_) => BookingStatusScreen(consultation: booked, goHome: true)));
     } catch (e) {
       // 409: someone took the slot a moment ago. Show fresh times.
       messenger.showSnackBar(SnackBar(content: Text(userMessage(e))));
@@ -299,7 +301,10 @@ class _BookingLinkScreenState extends State<BookingLinkScreen> {
 class BookingStatusScreen extends StatefulWidget {
   final Consultation consultation;
   final Future<Consultation> Function(int id)? load;
-  const BookingStatusScreen({super.key, required this.consultation, this.load});
+
+  /// Just sent: show the confirmation for a moment, then go back home.
+  final bool goHome;
+  const BookingStatusScreen({super.key, required this.consultation, this.load, this.goHome = false});
 
   @override
   State<BookingStatusScreen> createState() => _BookingStatusScreenState();
@@ -313,6 +318,22 @@ class _BookingStatusScreenState extends State<BookingStatusScreen> {
   void initState() {
     super.initState();
     _refresh();
+    if (widget.goHome) {
+      _home = Timer(const Duration(seconds: 3), () {
+        // Not if they've opened something from here (reschedule, cancel).
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.of(context).popUntil((r) => r.isFirst);
+        }
+      });
+    }
+  }
+
+  Timer? _home;
+
+  @override
+  void dispose() {
+    _home?.cancel();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
