@@ -311,13 +311,17 @@ class _Column extends StatelessWidget {
       InkWell(
         onTap: onOpen,
         child: Column(children: [
-          photo == null
-              ? FlowAvatar(d.name, d.avatarUrl, radius: 30)
-              // One column spans the screen: keep its photo a banner, not a square.
-              : ClipRRect(
-                  borderRadius: cardRadius,
-                  child: AspectRatio(aspectRatio: single ? 16 / 9 : 1, child: netImage(photo)),
-                ),
+          // Same box with or without a photo, so the columns line up.
+          // One column spans the screen: keep its photo a banner, not a square.
+          ClipRRect(
+            borderRadius: cardRadius,
+            child: AspectRatio(
+              aspectRatio: single ? 16 / 9 : 1,
+              child: photo == null
+                  ? ColoredBox(color: surfaceTint, child: Center(child: FlowAvatar(d.name, d.avatarUrl, radius: 30)))
+                  : netImage(photo),
+            ),
+          ),
           const SizedBox(height: 8),
           Text(d.firstName, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(15)),
           if (d.companyName != null)
