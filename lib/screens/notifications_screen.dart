@@ -72,7 +72,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final local =
           link != null &&
           (!link.hasAuthority || link.host == Uri.parse(apiBase).host);
-      final accountWide = local && link.path == '/my/orders';
+      // Shop orders belong to the account, not a project ("Payment received" may link one order).
+      final accountWide = local && RegExp(r'^/my/orders(/\d+)?$').hasMatch(link.path);
       final leadId = local
           ? int.tryParse(link.queryParameters['leadId'] ?? '')
           : null;
@@ -95,7 +96,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted) return;
       final page = booking != null && canRoute
           ? BookingLinkScreen(id: booking)
-          : switch (canRoute ? link?.path : null) {
+          : switch (canRoute ? (accountWide ? '/my/orders' : link?.path) : null) {
               '/my/designers' => const DesignerSearchScreen(),
               '/my' || '/my/journey' => const ProjectsScreen(),
               '/my/designs' || '/my/drawings' => const DesignsScreen(),

@@ -86,8 +86,16 @@ class Api {
     authenticated.value = token != null;
   }
 
+  /// Shop orders, their payments and size calls belong to the account, not
+  /// a project: they work with no project selected and send no project header.
+  static bool _accountWide(String path) =>
+      path == '/api/my/orders' ||
+      path.startsWith('/api/my/orders/') ||
+      path == '/api/my/payments/shop' ||
+      path.startsWith('/api/my/shop/');
+
   static bool _scoped(String path) =>
-      (path.startsWith('/api/my/') && path != '/api/my/project-contexts') ||
+      (path.startsWith('/api/my/') && path != '/api/my/project-contexts' && !_accountWide(path)) ||
       path == '/api/site-visits' ||
       path.startsWith('/api/site-visits/');
 
@@ -148,7 +156,7 @@ class Api {
   static Future<Uint8List> privateFile(String path, {int? leadId}) async {
     // Only documented same-origin routes may receive customer credentials.
     if (!RegExp(
-      r'^/api/(documents/\d+/content|site-visits/photos/\d+|my/requirement-form/pdf|my/invoices/\d+/pdf)$',
+      r'^/api/(documents/\d+/content|site-visits/photos/\d+|my/requirement-form/pdf|my/invoices/\d+/pdf|my/orders/\d+/invoice)$',
     ).hasMatch(path)) {
       throw ApiException('Invalid file reference', 400);
     }
@@ -161,7 +169,7 @@ class Api {
         ..followRedirects = false
         ..headers.addAll({
           if (token != null) 'Authorization': 'Bearer $token',
-          if (project != null) 'X-Project-Lead': '$project',
+          if (project != null && !_accountWide(path)) 'X-Project-Lead': '$project',
         });
       response = await _client
           .send(request)
@@ -173,7 +181,7 @@ class Api {
       throw ApiException('Cannot reach the server. Check your connection.', 0);
     }
     if (response.statusCode != 200) await _throwResponse(response, token);
-    _checkResponse(token, version, leadId == null);
+    _checkResponse(token, version, leadId == null && !_accountWide(path));
     return response.bodyBytes;
   }
 
@@ -250,7 +258,7 @@ class Api {
     final version = _projectGeneration;
     final scoped = _scoped(path);
     final project = leadId ?? selectedLeadId.value;
-    if (scoped && path != '/api/my/orders' && project == null) {
+    if (scoped && project == null) {
       throw ApiException('Choose a project to continue.', 428);
     }
     final headers = <String, String>{
@@ -509,6 +517,42 @@ class Api {
     Map<String, dynamic> order,
   ) async => (await _req('POST', '/api/orders', body: order) as List)
       .cast<Map<String, dynamic>>();
+
+  /// A Cashfree session for unpaid shop orders. The server sets the amount.
+  /// Call again with the same ids after a failed or abandoned payment.
+  static Future<Map<String, dynamic>> payShopOrders(List<int> orderIds) async =>
+      _map(await _req('POST', '/api/my/payments/shop', body: {'orderIds': orderIds}));
+
+  /// PAID | CREATED (bank not done yet) | FAILED, for the Cashfree order id.
+  static Future<String> verifyPayment(String orderId) async =>
+      ((await _get('/api/public/pay/verify/${Uri.encodeComponent(orderId)}'))['status'] ?? 'CREATED')
+          as String;
+
+  /// The size call waiting to happen, or null (204) when there is none.
+  static Future<SizeCall?> sizeCall() async {
+    final data = await _req('GET', '/api/my/shop/size-call');
+    return data is Map<String, dynamic> ? SizeCall.fromJson(data) : null;
+  }
+
+  static Future<SizeCall> arrangeSizeCall({
+    required int productId,
+    String? phone,
+    String? preferredTime,
+    String? note,
+  }) async => SizeCall.fromJson(
+    _map(
+      await _req(
+        'POST',
+        '/api/my/shop/size-call',
+        body: {
+          'productId': productId,
+          'phone': ?phone,
+          'preferredTime': ?preferredTime,
+          'note': ?note,
+        },
+      ),
+    ),
+  );
 
   static Future<List<AppNotification>> notifications() async => (await _getList(
     '/api/notifications',

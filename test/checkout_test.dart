@@ -18,8 +18,10 @@ void main() {
       return [{'id': 9, 'vendorName': 'Oak works', 'total': 2500}];
     })));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, 'Test address, Delhi');
-    await tester.enterText(find.byType(TextFormField).last, '9999999999');
+    await tester.enterText(find.byType(TextFormField).at(0), 'Test address, Delhi');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Delhi');
+    await tester.enterText(find.byType(TextFormField).at(2), '110001');
+    await tester.enterText(find.byType(TextFormField).at(3), '9999999999');
     await tester.ensureVisible(find.text('Place order'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Place order'));

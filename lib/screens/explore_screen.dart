@@ -10,6 +10,7 @@ import 'chat_screen.dart';
 import 'checkout_screen.dart';
 import 'curated_screens.dart';
 import 'discover_screens.dart' show ShareButton;
+import 'modular_screens.dart';
 
 /// Product discovery and native single-product checkout.
 
@@ -782,9 +783,10 @@ class _ProductImage extends StatelessWidget {
 void _showProduct(BuildContext context, Product product) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => SafeArea(
+      builder: (sheet) => SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          // Room for the keyboard: Modular pieces take a size here.
+          padding: EdgeInsets.fromLTRB(20, 12, 20, 28 + MediaQuery.viewInsetsOf(sheet).bottom),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -815,7 +817,9 @@ void _showProduct(BuildContext context, Product product) => showModalBottomSheet
               const SizedBox(height: 10),
               _PriceLine(product, size: 20, off: product.discountPercent),
               const SizedBox(height: 18),
-              if (product.orderable)
+              if (product.madeToSize)
+                ModularActions(product)
+              else if (product.orderable)
                 _OrderButton(product)
               else
                 _ReferenceActions(product),

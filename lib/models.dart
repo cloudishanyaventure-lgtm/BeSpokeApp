@@ -721,6 +721,12 @@ class Product {
   /// False for reference items: no cart, link out to [sourceUrl] instead.
   final bool orderable;
 
+  /// Modular: made to the customer's size, paid online, one piece at a time.
+  final bool madeToSize;
+
+  /// The listed size in cm; null when the listing gives none.
+  final ModularSize? defaultSize;
+
   String get maker => brand ?? vendor?.name ?? 'BeSpoke atelier';
 
   /// Whole-percent discount when [mrp] beats [price], else null.
@@ -751,7 +757,60 @@ class Product {
           : null,
       brand = j['brand'] as String?,
       sourceUrl = j['sourceUrl'] as String?,
-      orderable = j['orderable'] != false;
+      orderable = j['orderable'] != false,
+      madeToSize = j['madeToSize'] == true,
+      defaultSize = j['defaultSize'] is Map
+          ? ModularSize.fromJson(j['defaultSize'] as Map<String, dynamic>)
+          : null;
+}
+
+/// Length × breadth × height in cm; any side may be missing on a listing.
+class ModularSize {
+  final double? lengthCm;
+  final double? breadthCm;
+  final double? heightCm;
+  const ModularSize(this.lengthCm, this.breadthCm, this.heightCm);
+
+  static double? _cm(Object? v) => v is num ? v.toDouble() : null;
+  ModularSize.fromJson(Map<String, dynamic> j)
+    : lengthCm = _cm(j['lengthCm']),
+      breadthCm = _cm(j['breadthCm']),
+      heightCm = _cm(j['heightCm']);
+
+  List<double?> get sides => [lengthCm, breadthCm, heightCm];
+  bool get complete => sides.every((v) => v != null);
+
+  Map<String, dynamic> toJson() => {'lengthCm': lengthCm, 'breadthCm': breadthCm, 'heightCm': heightCm};
+
+  /// "160 × 48 × 36 cm" (whole numbers without decimals).
+  String get label => '${sides.map((v) => v == null ? '–' : cmText(v)).join(' × ')} cm';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ModularSize && other.lengthCm == lengthCm && other.breadthCm == breadthCm && other.heightCm == heightCm;
+
+  @override
+  int get hashCode => Object.hash(lengthCm, breadthCm, heightCm);
+}
+
+String cmText(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+/// "Not sure about the size? Arrange a call": one open call per customer.
+class SizeCall {
+  final int id;
+  final int? productId;
+  final String productName;
+  final String? phone;
+  final String? preferredTime;
+  final String status;
+
+  SizeCall.fromJson(Map<String, dynamic> j)
+    : id = _int(j['id']),
+      productId = j['productId'] is num ? _int(j['productId']) : null,
+      productName = (j['productName'] ?? 'this piece') as String,
+      phone = j['phone'] as String?,
+      preferredTime = j['preferredTime'] as String?,
+      status = (j['status'] ?? 'ARRANGED') as String;
 }
 
 /// One page of a paged public feed; [total] is the `X-Total-Count` header.

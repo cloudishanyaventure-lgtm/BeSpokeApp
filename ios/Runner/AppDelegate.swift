@@ -47,7 +47,7 @@ import UIKit
           let text = args?["text"] as? String ?? ""
           let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
           let root = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+            .compactMap { ($0 as? UIWindowScene)?.windows.first(where: { $0.isKeyWindow })?.rootViewController }.first
           sheet.popoverPresentationController?.sourceView = root?.view
           root?.present(sheet, animated: true)
           result(true)
